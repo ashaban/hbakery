@@ -92,6 +92,19 @@ router.get(
   }
 );
 
+const COVERS = ["DAY", "WEEK", "MONTH", "QUARTER", "YEAR"];
+
+/** What is wrong with the costing fields of a cost type, or null. Both are optional. */
+function costingFieldError({ in_unit_cost, covers }) {
+  if (in_unit_cost !== undefined && typeof in_unit_cost !== "boolean") {
+    return "in_unit_cost must be true or false";
+  }
+  if (covers !== undefined && !COVERS.includes(covers)) {
+    return `covers must be one of ${COVERS.join(", ")}`;
+  }
+  return null;
+}
+
 // ➕ Add Cost Type
 router.post("/types", async (req, res) => {
   try {
@@ -106,11 +119,14 @@ router.post("/types", async (req, res) => {
         .json({ error: "affects_margin must be 'Yes' or 'No'" });
     }
 
+    const fieldError = costingFieldError(req.body);
+    if (fieldError) return res.status(400).json({ error: fieldError });
+
     const { rows } = await pool.query(
-      `INSERT INTO cost_type (name, category, affects_margin)
-       VALUES ($1, $2, $3)
+      `INSERT INTO cost_type (name, category, affects_margin, in_unit_cost, covers)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [name, category, affects_margin]
+      [name, category, affects_margin, req.body.in_unit_cost ?? false, req.body.covers ?? "DAY"]
     );
     res.json(rows[0]);
   } catch (err) {
@@ -138,12 +154,17 @@ router.put("/types/:id", async (req, res) => {
         .json({ error: "affects_margin must be 'Yes' or 'No'" });
     }
 
+    const fieldError = costingFieldError(req.body);
+    if (fieldError) return res.status(400).json({ error: fieldError });
+
+    // Fields left out keep what they had.
     const { rows } = await pool.query(
       `UPDATE cost_type
-       SET name = $1, category = $2, affects_margin = $3
+       SET name = $1, category = $2, affects_margin = $3,
+           in_unit_cost = COALESCE($5, in_unit_cost), covers = COALESCE($6, covers)
        WHERE id = $4
        RETURNING *`,
-      [name, category, affects_margin, id]
+      [name, category, affects_margin, id, req.body.in_unit_cost ?? null, req.body.covers ?? null]
     );
 
     if (rows.length === 0) {
@@ -235,16 +256,24 @@ router.get("/types", async (req, res) => {
       where.push(`ct.affects_margin = $${params.length}`);
     }
 
+    if (req.query.in_unit_cost) {
+      params.push(req.query.in_unit_cost === "true");
+      where.push(`ct.in_unit_cost = $${params.length}`);
+    }
+
     const whereSQL = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
     // Total count
     const totalSql = `
-      SELECT COUNT(*)::int AS total
+      SELECT COUNT(*)::int AS total,
+             COUNT(*) FILTER (WHERE affects_margin <> 'No' AND in_unit_cost)::int AS in_margin,
+             COUNT(*) FILTER (WHERE affects_margin <> 'No' AND NOT in_unit_cost)::int AS overhead,
+             COUNT(*) FILTER (WHERE affects_margin = 'No')::int AS not_counted
       FROM cost_type ct
       ${whereSQL};
     `;
     const totalRes = await pool.query(totalSql, params);
-    const totalRecords = totalRes.rows[0]?.total ?? 0;
+    const { total: totalRecords, ...counts } = totalRes.rows[0];
     const totalPages = Math.max(Math.ceil(totalRecords / limit), 1);
 
     // Paged rows
@@ -263,6 +292,7 @@ router.get("/types", async (req, res) => {
       data: rowsRes.rows,
       totalPages,
       totalRecords,
+      counts,
     });
   } catch (err) {
     console.error("❌ Failed to fetch cost types:", err);

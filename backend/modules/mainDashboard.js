@@ -22,7 +22,8 @@
  * from costingEngine, which charges each sold unit its own ingredients,
  * labour, baking, delivery and selling. The two describe the same money from
  * opposite directions (oven diesel is an expense AND a baking cost), so they
- * are returned side by side and must never be added together.
+ * are returned side by side and must never be added together. Only expenses
+ * whose type is an overhead (in_unit_cost is false) may come off the margin.
  *
  * Dates travel as 'YYYY-MM-DD' strings throughout, so no timezone can move a
  * sale into the next day.
@@ -81,13 +82,32 @@ const COLLECTED = `
 /** Each expenditure split evenly over the days it covers. */
 const EXPENSE_DAYS = `
   SELECT g.day::date AS day, e.type_id,
-         e.amount / (e.end_date - e.start_date + 1) AS amount
+         e.amount / (e.end_date - e.start_date + 1) AS amount,
+         e.end_date > e.start_date AS shared
     FROM expenditure e
    CROSS JOIN LATERAL generate_series(
            GREATEST(e.start_date, $1::date),
            LEAST(e.end_date, $2::date),
            INTERVAL '1 day') AS g(day)
    WHERE e.start_date <= $2::date AND e.end_date >= $1::date`;
+
+/**
+ * Monthly overheads with nothing entered for a month the period touches. Only
+ * types used in the three months before it, so a bill that stopped goes quiet.
+ */
+const MISSING_BILLS = `
+  SELECT t.id AS type_id, TO_CHAR(m, 'YYYY-MM') AS month
+    FROM cost_type t
+   CROSS JOIN generate_series(date_trunc('month', $1::date),
+                              LEAST($2::date, CURRENT_DATE), INTERVAL '1 month') AS m
+   WHERE t.covers = 'MONTH' AND t.affects_margin <> 'No' AND NOT t.in_unit_cost
+     AND EXISTS (SELECT 1 FROM expenditure e
+                  WHERE e.type_id = t.id AND e.start_date < m
+                    AND e.end_date >= m - INTERVAL '3 months')
+     AND NOT EXISTS (SELECT 1 FROM expenditure e
+                      WHERE e.type_id = t.id AND e.end_date >= m
+                        AND e.start_date < m + INTERVAL '1 month')
+   ORDER BY m, t.name`;
 
 const PRODUCED = `
   SELECT pp.produced_at::date AS day, pp.product_id,
@@ -316,10 +336,12 @@ async function mainDashboard(db, { from, to } = {}) {
     products, outlets, costTypes, sales, collected, credit, expenses, produced,
     reasons, giveOuts, ingredients, stock, debtors, oldDebt, owed, unexplained,
     negative, overdue, quietOutlets, planned, deliveries, shifts, latest, previous, costed,
+    missingBills,
   ] = await Promise.all([
     all(`SELECT id, name, unit, price FROM product ORDER BY name`),
     all(`SELECT id, name, type, is_active FROM outlet ORDER BY name`),
-    all(`SELECT id, name, category, affects_margin <> 'No' AS in_profit FROM cost_type`),
+    all(`SELECT id, name, category, affects_margin <> 'No' AS in_profit, in_unit_cost
+           FROM cost_type`),
     all(
       `SELECT (s.sale_date - $1::date) AS d, s.outlet_id, si.product_id,
               SUM(si.quantity) AS qty, SUM(si.quantity * si.unit_price) AS amount
@@ -333,7 +355,8 @@ async function mainDashboard(db, { from, to } = {}) {
          FROM sale_customer_debt c JOIN sale s ON s.id = c.sale_id
         WHERE s.status = 'POSTED' AND s.sale_date BETWEEN $1::date AND $2::date
         GROUP BY 1, 2`, range),
-    all(`SELECT ${dayIndex} AS d, type_id, SUM(amount) AS amount
+    all(`SELECT ${dayIndex} AS d, type_id, SUM(amount) AS amount,
+                COALESCE(SUM(amount) FILTER (WHERE shared), 0) AS shared
            FROM (${EXPENSE_DAYS}) x GROUP BY 1, 2`, range),
     all(`SELECT ${dayIndex} AS d, p.* FROM (${PRODUCED}) p`, range),
     all(
@@ -440,6 +463,7 @@ async function mainDashboard(db, { from, to } = {}) {
                 WHERE status IN ('PENDING', 'PARTIALLY_SCHEDULED')) AS open_orders`),
     previousPeriod(db, isoDay(start - length * DAY_MS), isoDay(start - DAY_MS)),
     costing(db, from, to),
+    all(MISSING_BILLS, range),
   ]);
 
   return {
@@ -454,7 +478,9 @@ async function mainDashboard(db, { from, to } = {}) {
     sales: sales.map((r) => [r.d, r.outlet_id, r.product_id, num(r.qty), round(r.amount)]),
     collected: collected.map((r) => [r.d, r.outlet_id, round(r.amount)]),
     credit: credit.map((r) => [r.d, r.outlet_id, round(r.amount)]),
-    expenses: expenses.map((r) => [r.d, r.type_id, round(r.amount)]),
+    // [day, type, amount, how much of it is a share of a longer cost]
+    expenses: expenses.map((r) => [r.d, r.type_id, round(r.amount), round(r.shared)]),
+    missing_bills: missingBills,
     production: produced.map((r) => [
       r.d, r.product_id, num(r.planned), num(r.good), num(r.damaged), num(r.reject), round(r.ingredients),
     ]),

@@ -11,7 +11,7 @@
       </div>
       <p>
         {{ costingView
-          ? "What each unit cost to make, deliver and sell. General overheads are not included."
+          ? "What each unit cost to make, deliver and sell, then the overheads of the whole bakery."
           : "Whole bakery: sales less ingredients and every expense entered. Do not add this to Cost & Margin." }}
       </p>
     </div>
@@ -262,7 +262,7 @@
           </div>
           <p v-else class="empty">No sales or costs recorded {{ rangeText }}.</p>
           <p v-if="costingView" class="foot">
-            <template v-if="costs.fullLines">Margin is before overheads such as the watchman, managers and general electricity.</template>
+            <template v-if="costs.fullLines">Margin is before overheads, which are taken off below.</template>
             <template v-else>What is left here is not the margin, because some costs are still missing.</template>
           </p>
           <p v-else class="foot">
@@ -275,6 +275,60 @@
         </section>
 
         <template v-if="costingView">
+          <!-- Overheads off the margin -->
+          <section class="panel rise span-5">
+            <header>
+              <h2>Profit after overheads</h2>
+              <p>Whole bakery, {{ rangeText }}</p>
+            </header>
+            <div class="steps">
+              <div v-for="s in profitSteps" :key="s.key" class="step">
+                <span class="step-name">{{ s.label }}</span>
+                <span class="step-track">
+                  <span v-if="s.amount" class="step-bar" :class="s.kind" :style="{ left: `${s.left}%`, width: `${s.width}%` }" />
+                </span>
+                <span class="step-value">{{ s.amount === null ? "Not known" : `${s.kind === "cost" && s.amount ? "−" : ""}${compact(s.amount)}` }}</span>
+              </div>
+            </div>
+            <ul v-if="profitWarnings.length" class="cautions">
+              <li v-for="w in profitWarnings" :key="w"><v-icon icon="mdi-alert-outline" size="18" /> {{ w }}</li>
+            </ul>
+            <p class="foot">
+              <template v-if="running.shared">
+                Overheads include TSh {{ compact(running.shared) }} that is a share of costs covering several days.
+              </template>
+              Pay for managers and the watchman counts only if it is entered under Expenditures.
+            </p>
+          </section>
+
+          <section class="panel rise span-7">
+            <header>
+              <h2>Running costs in detail</h2>
+              <p>Everything entered under Expenditures, whole bakery, {{ rangeText }}</p>
+              <div class="switch" role="group">
+                <button :aria-pressed="!runningList" type="button" @click="runningList = false">Chart</button>
+                <button :aria-pressed="runningList" type="button" @click="runningList = true">List</button>
+              </div>
+            </header>
+            <p v-if="!runningGroups.length" class="empty">No running costs recorded {{ rangeText }}.</p>
+            <div v-else class="running">
+              <div v-if="runningList" class="running-lists">
+                <div v-for="g in runningGroups" :key="g.key">
+                  <h3>{{ g.label }}<b>{{ full(g.amount) }}</b></h3>
+                  <ul class="parts">
+                    <li v-for="p in g.parts" :key="p.name"><span>{{ p.name }}</span><span>{{ full(p.amount) }}</span></li>
+                  </ul>
+                </div>
+              </div>
+              <v-chart v-else :key="fontLoads" aria-label="Running costs, split into those already in the margin and overheads" autoresize class="chart" :option="runningOption" role="img" />
+              <p class="foot">
+                Only overheads are taken off. The rest, such as truck fuel, is already part of what each unit costs.
+                <template v-if="running.excluded">Owner drawings and similar, TSh {{ compact(running.excluded) }}, are not counted.</template>
+                {{ " " }}<router-link v-if="store.getters.hasTask('can_see_settings')" to="/DatabaseSettings?open=CostTypes">Change what counts as an overhead</router-link>
+              </p>
+            </div>
+          </section>
+
           <!-- How much of the costing is filled in -->
           <section class="panel rise span-5">
             <header>
@@ -631,7 +685,7 @@ const error = ref("");
 const {
   picked, products, outlets, series, totals, before, patchyBefore, unitsSold,
   productRows, outletRows, moneySteps, baking, weekdays, bakedSold, bakeryDays, leaders,
-  costs, productCosts, outletCosts, unitCosts, layerDays, gaps,
+  runningCosts: running, costs, productCosts, outletCosts, unitCosts, layerDays, gaps,
 } = useDashboard(data);
 
 // ── Period ───────────────────────────────────────────────────────────
@@ -1037,6 +1091,12 @@ const costGroups = computed(() =>
     .filter((c) => c.parts.length)
     .map((c) => ({ ...c, color: COST_COLORS[COST_KINDS.indexOf(c.key)] || "#b9a99a" })),
 );
+const runningList = ref(false);
+const runningGroups = computed(() =>
+  [{ ...running.value.margin, color: PALETTE[1] }, { ...running.value.overhead, color: PALETTE[0] }]
+    .filter((g) => g.amount > 0),
+);
+const runningOption = computed(() => costTreemap({ groups: runningGroups.value }));
 const treeOption = computed(() => costTreemap({ groups: costGroups.value }));
 
 // ── Replay ───────────────────────────────────────────────────────────
@@ -1157,6 +1217,42 @@ const stepsNote = computed(() => {
     ? `Only the ${full(c.fullLines)} of ${full(c.lines)} lines that are fully costed, ${rangeText.value}`
     : `Including bread given out, ${rangeText.value}`;
 });
+
+/** Margin, less overheads, down to the profit. */
+const profitSteps = computed(() => {
+  const { costing: c, overhead, profit } = running.value;
+  const top = Math.max(c.margin ?? 0, overhead.amount, 1);
+  const low = Math.min(0, c.margin ?? 0, profit ?? 0);
+  const pct = (v) => (v / (top - low)) * 100;
+  const bar = (from, to) => ({ left: pct(Math.min(from, to) - low), width: pct(Math.abs(to - from)) });
+  const signed = (v) => (v < 0 ? "loss" : "profit");
+  const start = c.margin ?? overhead.amount;
+  return [
+    { key: "margin", label: partCostedAll.value ? "Margin so far" : "Margin", kind: signed(c.margin), amount: c.margin, ...bar(0, c.margin ?? 0) },
+    { key: "overhead", label: "Overheads", kind: "cost", amount: overhead.amount, ...bar(start, start - overhead.amount) },
+    {
+      key: "profit", kind: signed(profit), amount: profit, ...bar(0, profit ?? 0),
+      label: `${profit < 0 ? "Loss" : "Profit"}${partCostedAll.value ? " so far" : " after overheads"}`,
+    },
+  ];
+});
+const partCostedAll = computed(() => {
+  const c = running.value.costing;
+  return c.fullLines < c.lines;
+});
+const profitWarnings = computed(() => {
+  const { costing: c, atMost, missing } = running.value;
+  const list = [];
+  if (partCostedAll.value) {
+    const n = c.lines - c.fullLines;
+    list.push(`${full(n)} of ${full(c.lines)} sale lines and give-outs ${n === 1 ? "is" : "are"} left out because a cost is missing. With them, the result can be at most TSh ${compact(atMost)}.`);
+  }
+  const months = new Map();
+  for (const m of missing) months.set(m.name, [...(months.get(m.name) || []), monthName(m.month)]);
+  for (const [name, when] of months) list.push(`${name} for ${when.join(", ")} is not entered yet, so the result looks better than it is.`);
+  return list;
+});
+const monthName = (month) => moment(month, "YYYY-MM").format("MMMM");
 
 // Matched on the wording costingEngine sends, as the Cost & Margin report shows it.
 const FIXES = [

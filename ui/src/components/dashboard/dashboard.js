@@ -356,6 +356,52 @@ export function useDashboard(data) {
     return { sales, costs, profit: sales - costs.reduce((t, c) => t + c.amount, 0), excluded };
   });
 
+  /**
+   * Recorded expenses against the margin, for the whole bakery whatever is
+   * picked: a watchman's pay belongs to no single car or product.
+   *
+   * Only overheads come off the margin. The others are already in it as part of
+   * the cost of each unit, so they are shown but never taken off again.
+   */
+  const runningCosts = computed(() => {
+    const d = data.value;
+    if (!d) return null;
+    const group = (key, label) => ({ key, label, amount: 0, names: new Map() });
+    const margin = group("margin", "Already in the margin");
+    const overhead = group("overhead", "Overheads");
+    let excluded = 0;
+    let shared = 0;
+    for (const [day, typeId, amount, part] of d.expenses) {
+      if (!inRange(day)) continue;
+      const type = costTypes.value.get(typeId);
+      if (!type?.in_profit) { excluded += amount; continue; }
+      const g = type.in_unit_cost ? margin : overhead;
+      g.amount += amount;
+      g.names.set(type.name, (g.names.get(type.name) || 0) + amount);
+      if (g === overhead) shared += part;
+    }
+    const finish = ({ names, ...g }) => ({
+      ...g, parts: [...names].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount),
+    });
+
+    const [first, last] = picked.range || [0, d.days.length - 1];
+    const months = [d.days[first].slice(0, 7), d.days[last].slice(0, 7)];
+    const c = sumCosting(d.costing.rows.filter((r) => inRange(r.day)));
+    return {
+      margin: finish(margin),
+      overhead: finish(overhead),
+      excluded,
+      shared,
+      missing: d.missing_bills
+        .filter((m) => m.month >= months[0] && m.month <= months[1])
+        .map((m) => ({ name: costTypes.value.get(m.type_id).name, month: m.month })),
+      costing: c,
+      profit: c.margin === null ? null : c.margin - overhead.amount,
+      // Missing costs can only bring this down.
+      atMost: c.revenue - c.cost - overhead.amount,
+    };
+  });
+
   const baking = computed(() => {
     const t = { planned: 0, good: 0, damaged: 0, reject: 0 };
     for (const [d, p, planned, good, damaged, reject] of data.value?.production || []) {
@@ -379,6 +425,6 @@ export function useDashboard(data) {
   return {
     picked, inRange, products, outlets, series, totals, before, patchyBefore, unitsSold,
     productRows, outletRows, moneySteps, baking, weekdays, bakedSold, bakeryDays, leaders,
-    costs, productCosts, outletCosts, unitCosts, layerDays, gaps,
+    runningCosts, costs, productCosts, outletCosts, unitCosts, layerDays, gaps,
   };
 }

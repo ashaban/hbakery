@@ -87,6 +87,7 @@ const MARKERS = {
   "031": `SELECT numeric_precision IS NULL FROM information_schema.columns
           WHERE table_name = 'item' AND column_name = 'conversion_factor'`,
   "032": "SELECT to_regclass('public.notes') IS NOT NULL",
+  "033": col("cost_type", "in_unit_cost"),
 };
 
 function col(table, column) {

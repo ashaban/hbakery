@@ -110,6 +110,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
 
 const selectedComponent = ref("ItemUnit");
 const settingComponent = ref(null);
@@ -154,7 +155,9 @@ const loadComponent = async (component) => {
   }
 };
 
-onMounted(() => loadComponent("ItemUnit"));
+// /DatabaseSettings?open=CostTypes goes straight to that section.
+const { open } = useRoute().query;
+onMounted(() => loadComponent(menuItems[open] ? open : "ItemUnit"));
 </script>
 
 <style scoped>

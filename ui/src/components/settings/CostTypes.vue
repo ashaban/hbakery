@@ -23,12 +23,10 @@
         </v-col>
         <v-col cols="12" sm="4">
           <v-select
-            v-model="filters.affects_margin"
+            v-model="filters.counts_as"
             clearable
-            item-title="text"
-            item-value="value"
-            :items="marginOptions"
-            label="Filter by Margin Effect"
+            :items="COUNTS_AS"
+            label="Filter by How It Counts"
           />
         </v-col>
         <v-col class="d-flex justify-end" cols="12">
@@ -49,11 +47,13 @@
           <strong>Total Cost Types:</strong> {{ totals.total_types || "0" }}
         </div>
         <div>
-          <strong>Affects Margin:</strong> {{ totals.affects_margin || "0" }}
+          <strong>Overheads:</strong> {{ totals.overhead }}
         </div>
         <div>
-          <strong>Doesn't Affect Margin:</strong>
-          {{ totals.no_affect_margin || "0" }}
+          <strong>Already in the margin:</strong> {{ totals.in_margin }}
+        </div>
+        <div>
+          <strong>Not counted:</strong> {{ totals.not_counted }}
         </div>
       </div>
     </v-alert>
@@ -84,13 +84,14 @@
       :items="values"
       :loading="loading"
     >
-      <template #item.affects_margin="{ item }">
-        <v-chip
-          :color="item.affects_margin === 'Yes' ? 'success' : 'grey'"
-          size="small"
-        >
-          {{ item.affects_margin === "Yes" ? "Affects Margin" : "No Effect" }}
+      <template #item.counts_as="{ item }">
+        <v-chip :color="COUNT_COLORS[countsAs(item)]" size="small">
+          {{ option(COUNTS_AS, countsAs(item)).title }}
         </v-chip>
+      </template>
+
+      <template #item.covers="{ item }">
+        {{ option(COVERS, item.covers).title }}
       </template>
 
       <template #item.category="{ item }">
@@ -167,35 +168,27 @@
               </v-col>
               <v-col cols="12">
                 <v-select
-                  v-model="state.affects_margin"
+                  v-model="state.counts_as"
                   bg-color="#E0E0E0"
-                  :error-messages="
-                    v$.affects_margin.$errors.map((e) => e.$message)
-                  "
-                  hint="Select 'Yes' if this cost type should be deducted from gross margin"
-                  item-title="text"
-                  item-value="value"
-                  :items="marginOptions"
-                  label="Affects Margin Calculation"
+                  :error-messages="v$.counts_as.$errors.map((e) => e.$message)"
+                  :hint="option(COUNTS_AS, state.counts_as).hint"
+                  :items="COUNTS_AS"
+                  label="How It Counts"
                   persistent-hint
                   required
                 />
               </v-col>
-              <v-col v-if="state.affects_margin === 'Yes'" cols="12">
-                <v-alert density="compact" type="info" variant="outlined">
-                  <small
-                    >This cost type will be included in net margin calculations
-                    and deducted from gross margin.</small
-                  >
-                </v-alert>
-              </v-col>
-              <v-col v-if="state.affects_margin === 'No'" cols="12">
-                <v-alert density="compact" type="warning" variant="outlined">
-                  <small
-                    >This cost type will NOT affect margin calculations and will
-                    be excluded from net margin.</small
-                  >
-                </v-alert>
+              <v-col cols="12">
+                <v-select
+                  v-model="state.covers"
+                  bg-color="#E0E0E0"
+                  :error-messages="v$.covers.$errors.map((e) => e.$message)"
+                  :hint="`${option(COVERS, state.covers).hint} Fills in the dates of a new expense, and they can still be changed.`"
+                  :items="COVERS"
+                  label="Usually Covers"
+                  persistent-hint
+                  required
+                />
               </v-col>
             </v-row>
           </v-form>
@@ -252,6 +245,7 @@ import { onMounted, reactive, ref } from "vue";
 import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
 import { useStore } from "vuex";
+import { COUNTS_AS, countsAs, countsAsFields, COVERS } from "@/utils/costTypes";
 
 const store = useStore();
 const loading = ref(false);
@@ -265,14 +259,15 @@ const totalPages = ref(1);
 const limit = 10;
 const totals = reactive({
   total_types: 0,
-  affects_margin: 0,
-  no_affect_margin: 0,
+  overhead: 0,
+  in_margin: 0,
+  not_counted: 0,
 });
 
 const filters = reactive({
   search: "",
   category: "",
-  affects_margin: "",
+  counts_as: null,
 });
 
 const categories = [
@@ -282,15 +277,14 @@ const categories = [
   "Other Cost",
 ];
 
-const marginOptions = [
-  { text: "Yes - Affects Margin", value: "Yes" },
-  { text: "No - Doesn't Affect Margin", value: "No" },
-];
+const COUNT_COLORS = { overhead: "deep-orange", margin: "blue", none: "grey" };
+const option = (list, value) => list.find((o) => o.value === value) || {};
 
 const headers = [
   { title: "Name", key: "name" },
   { title: "Category", key: "category" },
-  { title: "Affects Margin", key: "affects_margin", align: "center" },
+  { title: "How It Counts", key: "counts_as", align: "center", sortable: false },
+  { title: "Usually Covers", key: "covers" },
   { title: "Created Date", key: "created_at" },
   { title: "Actions", key: "actions", sortable: false, align: "center" },
 ];
@@ -298,14 +292,16 @@ const headers = [
 const state = reactive({
   name: "",
   category: "",
-  affects_margin: "Yes", // Default to "Yes"
+  counts_as: "overhead",
+  covers: "DAY",
 });
 
 // Validation rules
 const rules = {
   name: { required },
   category: { required },
-  affects_margin: { required },
+  counts_as: { required },
+  covers: { required },
 };
 const v$ = useVuelidate(rules, state);
 
@@ -327,8 +323,11 @@ async function loadValues() {
 
   if (filters.search) params.append("search", filters.search);
   if (filters.category) params.append("category", filters.category);
-  if (filters.affects_margin)
-    params.append("affects_margin", filters.affects_margin);
+  if (filters.counts_as) {
+    const { affects_margin, in_unit_cost } = countsAsFields(filters.counts_as);
+    params.append("affects_margin", affects_margin);
+    if (affects_margin === "Yes") params.append("in_unit_cost", in_unit_cost);
+  }
 
   try {
     const res = await fetch(`/expenditures/types?${params}`);
@@ -336,16 +335,7 @@ async function loadValues() {
     values.value = data.data || [];
     totalPages.value = data.totalPages || 1;
     totals.total_types = data.totalRecords || 0;
-
-    // Calculate margin statistics
-    if (data.data) {
-      totals.affects_margin = data.data.filter(
-        (item) => item.affects_margin === "Yes",
-      ).length;
-      totals.no_affect_margin = data.data.filter(
-        (item) => item.affects_margin === "No",
-      ).length;
-    }
+    Object.assign(totals, data.counts);
   } catch (err) {
     console.error("Failed to load cost types", err);
   } finally {
@@ -361,7 +351,7 @@ function applyFilters() {
 function resetFilters() {
   filters.search = "";
   filters.category = "";
-  filters.affects_margin = "";
+  filters.counts_as = null;
   page.value = 1;
   loadValues();
 }
@@ -371,7 +361,8 @@ function activateAddDialog() {
   Object.assign(state, {
     name: "",
     category: "",
-    affects_margin: "Yes",
+    counts_as: "overhead",
+    covers: "DAY",
   });
   dialog.value = true;
   v$.value.$reset();
@@ -383,7 +374,8 @@ async function activateEditDialog(item) {
   Object.assign(state, {
     name: item.name,
     category: item.category,
-    affects_margin: item.affects_margin,
+    counts_as: countsAs(item),
+    covers: item.covers,
   });
   dialog.value = true;
 }
@@ -397,7 +389,8 @@ async function saveType() {
     const payload = {
       name: state.name,
       category: state.category,
-      affects_margin: state.affects_margin,
+      ...countsAsFields(state.counts_as),
+      covers: state.covers,
     };
     const method = isEditing.value ? "PUT" : "POST";
     const url = isEditing.value
@@ -423,7 +416,8 @@ function confirmDelete(item) {
   Object.assign(state, {
     name: item.name,
     category: item.category,
-    affects_margin: item.affects_margin,
+    counts_as: countsAs(item),
+    covers: item.covers,
   });
   confirmDeleteDialog.value = true;
 }

@@ -743,6 +743,50 @@ button.step:hover {
   white-space: nowrap;
 }
 
+.cautions {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  list-style: none;
+  border-radius: 12px;
+  background: #fef4dd;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.cautions li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+}
+
+.cautions .v-icon {
+  margin-top: 2px;
+  color: #a86700;
+}
+
+.running a {
+  color: #9c390b;
+  font-weight: 700;
+}
+
+.running-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0 20px;
+}
+
+.running-lists h3 {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0;
+}
+
+.running-lists .parts {
+  max-height: 340px;
+}
+
 .ready {
   display: flex;
   align-items: center;

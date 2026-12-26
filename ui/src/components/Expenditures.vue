@@ -272,16 +272,19 @@
               autocorrect="off"
               color="primary"
               :error-messages="singleErrors.type_id"
+              :hint="coversHint(singleForm.type_id)"
               inputmode="none"
               item-title="name"
               item-value="id"
               :items="costTypes"
               label="Cost Type *"
+              persistent-hint
               required
               spellcheck="false"
               variant="outlined"
               @blur="validateSingleField('type_id')"
               @input="clearSingleError('type_id')"
+              @update:model-value="fillSingleDates"
             />
 
             <v-row dense>
@@ -295,7 +298,7 @@
                     :error="!!singleErrors.start_date"
                     placeholder="Start Date"
                     @blur="validateSingleField('start_date')"
-                    @update:model-value="clearSingleError('start_date')"
+                    @update:model-value="fillSingleDates"
                   />
                   <div
                     v-if="singleErrors.start_date"
@@ -522,7 +525,7 @@
                       :items="costTypes"
                       variant="outlined"
                       @blur="validateBulkField(index, 'type_id')"
-                      @update:model-value="clearBulkError(index, 'type_id')"
+                      @update:model-value="fillBulkDates(index, 'type_id')"
                     />
                     <div
                       v-if="hasBulkFieldError(index, 'type_id')"
@@ -540,9 +543,7 @@
                         :error="hasBulkFieldError(index, 'start_date')"
                         placeholder="Start Date"
                         @blur="validateBulkField(index, 'start_date')"
-                        @update:model-value="
-                          clearBulkError(index, 'start_date')
-                        "
+                        @update:model-value="fillBulkDates(index, 'start_date')"
                       />
                       <div
                         v-if="hasBulkFieldError(index, 'start_date')"
@@ -731,6 +732,7 @@ import { useStore } from "vuex";
 import moment from "moment";
 import { DATE_RANGE_PRESETS, getDateRangePreset } from "@/utils/dateRangePresets";
 import { formatDMY } from "@/utils/date.js";
+import { suggestDates } from "@/utils/costTypes";
 import DateField from "@/components/shared/DateField.vue";
 
 const store = useStore();
@@ -1254,6 +1256,31 @@ async function loadData() {
   }
 }
 
+/* DATES AN EXPENSE USUALLY COVERS */
+const coversOf = (typeId) => costTypes.value.find((t) => t.id === typeId)?.covers || "DAY";
+
+function coversHint(typeId) {
+  const covers = coversOf(typeId);
+  if (covers === "DAY") return "";
+  return `Usually covers ${{ WEEK: "one week", MONTH: "one month", QUARTER: "three months", YEAR: "one year" }[covers]}. Check the dates below.`;
+}
+
+// An existing expense keeps its dates until someone changes them by hand.
+function fillSingleDates() {
+  if (!editMode.value) suggestDates(singleForm, coversOf(singleForm.type_id));
+  ["type_id", "start_date", "end_date"].forEach(clearSingleError);
+  validateSingleDateRange();
+}
+
+function fillBulkDates(index, field) {
+  const row = bulkForm.value[index];
+  if (!bulkOptions.sameDates) suggestDates(row, coversOf(row.type_id));
+  clearBulkError(index, field);
+  if (row.end_date) clearBulkError(index, "end_date");
+  if (row.start_date) clearBulkError(index, "start_date");
+  validateBulkDateRange(index);
+}
+
 /* DIALOG HANDLERS */
 function openSingleDialog(edit = false, item = null) {
   editMode.value = edit;
@@ -1263,6 +1290,7 @@ function openSingleDialog(edit = false, item = null) {
 
   if (edit && item) {
     Object.assign(singleForm, {
+      auto: {},
       id: item.id,
       type_id: item.type_id,
       start_date: moment(item.start_date).format("DD/MM/YYYY"),
@@ -1272,6 +1300,7 @@ function openSingleDialog(edit = false, item = null) {
     });
   } else {
     Object.assign(singleForm, {
+      auto: {},
       id: null,
       type_id: "",
       start_date: "",
