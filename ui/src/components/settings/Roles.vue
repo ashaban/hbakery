@@ -655,11 +655,13 @@
 
 <script>
 import { computed, onMounted, reactive, ref } from "vue";
+import { useStore } from "vuex";
 
 export default {
   name: "RolesManagement",
 
   setup() {
+    const store = useStore();
     const roles = ref([]);
     const allTasks = ref([]);
     const selectedAvailableTasks = ref([]);
@@ -953,13 +955,18 @@ export default {
     async function deleteRole() {
       loading.value = true;
       try {
-        await fetch(`/roles/${roleForm.id}`, { method: "DELETE" });
-        confirmDelete.value = false;
+        const res = await fetch(`/roles/${roleForm.id}`, { method: "DELETE" });
+        if (!res.ok) {
+          const { error } = await res.json().catch(() => ({}));
+          throw new Error(error || "Failed to delete role");
+        }
         editDialog.value = false;
         await loadRoles();
+        store.commit("setMessage", { type: "success", text: "Role deleted!" });
       } catch (error) {
-        console.error("Error deleting role:", error);
+        store.commit("setMessage", { type: "error", text: error.message, timeout: 10000 });
       } finally {
+        confirmDelete.value = false;
         loading.value = false;
       }
     }

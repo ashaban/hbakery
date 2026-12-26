@@ -12,6 +12,28 @@
               Comprehensive overview of sales, expenditures, and production
               performance
             </p>
+            <!--
+              These figures and the Cost & Margin report describe the same
+              money from opposite directions, and adding them together double
+              counts. Saying so here is cheaper than someone discovering it
+              from a board pack.
+            -->
+            <v-alert
+              class="mt-3"
+              density="compact"
+              max-width="760"
+              type="info"
+              variant="tonal"
+            >
+              <strong>Whole business, top down.</strong>
+              Sales less every recorded expenditure — oven fuel, truck fuel and
+              wages included — with ingredients as the only production cost.
+              <router-link class="text-primary" to="/ReportsList">
+                Cost &amp; Margin
+              </router-link>
+              works bottom up instead: it attributes those same costs to each
+              unit sold and leaves overheads out. Do not add the two together.
+            </v-alert>
           </div>
           <v-btn
             class="px-6"

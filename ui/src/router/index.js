@@ -94,6 +94,12 @@ const router = createRouter({
       component: () => import("../components/MarginDashboard.vue"),
     },
     {
+      path: "/CostMargin",
+      name: "CostMargin",
+      component: () => import("../components/reports/CostMargin.vue"),
+      meta: { requiresAuth: true, task: "can_see_cost_and_margin" },
+    },
+    {
       path: "/Staffs",
       name: "Staffs",
       component: () => import("../components/Staffs.vue"),
@@ -140,6 +146,13 @@ const router = createRouter({
       path: "/BoardForm",
       name: "BoardForm",
       component: () => import("../views/BoardForm.vue"),
+    },
+    {
+      // Private to each user, so signing in is all it needs.
+      path: "/Notes",
+      name: "Notes",
+      component: () => import("../components/Notes.vue"),
+      meta: { requiresAuth: true },
     },
     {
       path: "/Ovens",

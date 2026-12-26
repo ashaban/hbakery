@@ -196,7 +196,7 @@
                 hide-details
                 item-title="name"
                 item-value="id"
-                :items="staffList"
+                :items="staffOfType(staffList, 'production', [split.staff_id])"
                 label="Staff"
                 variant="outlined"
               />
@@ -384,6 +384,7 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useStore } from "vuex";
 import { formatDMY, toISODateOnly } from "@/utils/date.js";
+import { staffOfType } from "@/utils/staffTypes.js";
 import DateField from "@/components/shared/DateField.vue";
 
 const store = useStore();

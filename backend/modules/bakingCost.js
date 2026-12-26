@@ -13,6 +13,9 @@
  *
  *   ELECTRIC  cost   = minutes / burn_minutes * cost_per_period
  *
+ * units_per_load belongs to the racks used, so one product can list the same
+ * oven more than once with different loads. The production says which it was.
+ *
  * Electricity carries no litres: it is bought as prepaid units and stated
  * directly in shillings, so there is no volume to report.
  *
@@ -77,6 +80,19 @@ function bakeCost({ oven, pairing, quantity }) {
   return shape(oven, loads, minutes, null, round2(periods * num(oven.cost_per_period)));
 }
 
+/**
+ * Which of a product's oven rows a bake used.
+ *
+ * With no oven named that is the product's default. With an oven but no load
+ * size, or one since removed from the product, it is that oven's first row:
+ * the default if it has one, otherwise its biggest load.
+ */
+function choosePairing(pairings, ovenId, unitsPerLoad) {
+  if (!ovenId) return pairings[0];
+  const sameOven = pairings.filter((p) => p.oven_id === Number(ovenId));
+  return sameOven.find((p) => num(p.units_per_load) === num(unitsPerLoad)) || sameOven[0];
+}
+
 const shape = (oven, loads, minutes, litres, cost, rate = null) => ({
   oven_id: oven.id,
   oven_name: oven.name,
@@ -94,14 +110,14 @@ const blank = (reason) => ({
   oven_id: null, oven_name: null, oven_kind: null,
   loads: null, minutes: null, litres: null,
   fuel_name: null, price_per_litre: null, cost: null,
-  unavailable_reason: reason,
+  units_per_load: null, unavailable_reason: reason,
 });
 
 /**
  * Prices a bake from ids alone — what the production form asks as the user
- * picks a product, an oven and a quantity.
+ * picks a product, an oven, a load size and a quantity.
  */
-async function quoteBake(client, { product_id, oven_id, quantity }) {
+async function quoteBake(client, { product_id, oven_id, units_per_load, quantity }) {
   if (!product_id) return blank("No product chosen");
 
   // With no oven named, fall back to the product's default.
@@ -109,16 +125,14 @@ async function quoteBake(client, { product_id, oven_id, quantity }) {
     `SELECT po.*, o.name AS oven_name
        FROM product_oven po JOIN oven o ON o.id = po.oven_id
       WHERE po.product_id = $1 AND o.is_active
-      ORDER BY po.is_default DESC, o.name`,
+      ORDER BY po.is_default DESC, o.name, po.units_per_load DESC`,
     [product_id]
   );
   if (!pairings.length) {
     return blank("This product has no oven set up. Add one on the product.");
   }
 
-  const pairing = oven_id
-    ? pairings.find((p) => p.oven_id === Number(oven_id))
-    : pairings[0];
+  const pairing = choosePairing(pairings, oven_id, units_per_load);
   if (!pairing) {
     return blank("That oven has no baking time set for this product");
   }
@@ -127,7 +141,8 @@ async function quoteBake(client, { product_id, oven_id, quantity }) {
     `${OVEN_SELECT} WHERE o.id = $1`,
     [pairing.oven_id]
   );
-  return bakeCost({ oven: ovens[0], pairing, quantity });
+  const quote = bakeCost({ oven: ovens[0], pairing, quantity });
+  return { ...quote, units_per_load: quote.oven_id ? num(pairing.units_per_load) : null };
 }
 
 /**
@@ -136,14 +151,14 @@ async function quoteBake(client, { product_id, oven_id, quantity }) {
  * Snapshotted onto the production, so a later fuel price change or a
  * corrected burn rate cannot rewrite what a past bake cost.
  */
-async function saveBakeForProduction(client, productionId, { product_id, oven_id, quantity }) {
-  const quote = await quoteBake(client, { product_id, oven_id, quantity });
+async function saveBakeForProduction(client, productionId, { product_id, oven_id, units_per_load, quantity }) {
+  const quote = await quoteBake(client, { product_id, oven_id, units_per_load, quantity });
   await client.query(
     `UPDATE product_production
         SET oven_id = $2, bake_loads = $3, bake_minutes = $4,
-            bake_litres = $5, bake_cost = $6
+            bake_litres = $5, bake_cost = $6, bake_units_per_load = $7
       WHERE id = $1`,
-    [productionId, quote.oven_id, quote.loads, quote.minutes, quote.litres, quote.cost]
+    [productionId, quote.oven_id, quote.loads, quote.minutes, quote.litres, quote.cost, quote.units_per_load]
   );
   return quote;
 }

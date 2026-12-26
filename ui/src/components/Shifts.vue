@@ -283,6 +283,7 @@
             item-value="id"
             :items="staffOptions"
             label="Shift Leader *"
+            no-data-text="No production staff. Set the type on the Staff page."
             variant="outlined"
           />
 
@@ -291,13 +292,29 @@
             chips
             closable-chips
             density="comfortable"
+            :hint="untypedHint"
             item-title="label"
             item-value="id"
             :items="staffOptions"
             label="Crew *"
             multiple
+            no-data-text="No production staff. Set the type on the Staff page."
+            :persistent-hint="!!untypedHint"
             variant="outlined"
           />
+
+          <v-alert
+            v-if="notProduction.length"
+            class="mb-3"
+            density="compact"
+            type="warning"
+            variant="tonal"
+          >
+            Not production staff:
+            <strong>{{ notProduction.map((s) => s.name).join(", ") }}</strong>.
+            Their daily rate is counted in this shift's cost. Take them off, or
+            add the Production type on their staff record.
+          </v-alert>
 
           <!--
             The leader is paid for the day like anyone else, so leaving them out
@@ -509,6 +526,7 @@
   import { useStore } from "vuex";
   import moment from "moment";
   import { formatDMY } from "@/utils/date.js";
+  import { isStaffType, staffOfType, untypedStaff } from "@/utils/staffTypes.js";
   // ISO weekday numbers, so they line up with Postgres EXTRACT(ISODOW).
   const DAYS = [
     { value: 1, label: "Monday" },
@@ -608,8 +626,10 @@
   });
 
 
+  // Production staff only. Anyone already on the shift stays listed whatever
+  // their type, so an old crew can be seen and corrected.
   const staffOptions = computed(() =>
-    staff.value.map((s) => ({
+    staffOfType(staff.value, "production", selectedIds.value).map((s) => ({
       id: s.id,
       label: s.daily_salary
         ? `${s.name} — ${money(s.daily_salary)}/day`
@@ -624,6 +644,19 @@
     const ids = new Set(form.members);
     if (form.leader_staff_id) ids.add(form.leader_staff_id);
     return [...ids];
+  });
+
+  const notProduction = computed(() =>
+    staff.value.filter(
+      (s) => selectedIds.value.includes(s.id) && !isStaffType(s, "production"),
+    ),
+  );
+
+  const untypedHint = computed(() => {
+    const names = untypedStaff(staff.value).map((s) => s.name);
+    return names.length
+      ? `Not listed because no staff type is set: ${names.join(", ")}`
+      : "";
   });
 
   const unratedSelected = computed(() =>

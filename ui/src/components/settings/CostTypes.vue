@@ -251,7 +251,9 @@
 import { onMounted, reactive, ref } from "vue";
 import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
+import { useStore } from "vuex";
 
+const store = useStore();
 const loading = ref(false);
 const values = ref([]);
 const dialog = ref(false);
@@ -429,14 +431,19 @@ function confirmDelete(item) {
 async function removeType() {
   loading.value = true;
   try {
-    await fetch(`/expenditures/types/${toDelete.value.id}`, {
+    const res = await fetch(`/expenditures/types/${toDelete.value.id}`, {
       method: "DELETE",
     });
-    confirmDeleteDialog.value = false;
+    if (!res.ok) {
+      const { error } = await res.json().catch(() => ({}));
+      throw new Error(error || "Failed to delete cost type");
+    }
     loadValues();
+    store.commit("setMessage", { type: "success", text: "Cost type deleted!" });
   } catch (err) {
-    console.error("Failed to delete", err);
+    store.commit("setMessage", { type: "error", text: err.message, timeout: 10000 });
   } finally {
+    confirmDeleteDialog.value = false;
     loading.value = false;
   }
 }

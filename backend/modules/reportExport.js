@@ -10,11 +10,17 @@
  *   {
  *     title:    "Products Stock Report",
  *     subtitle: "2026-08-01 to 2026-08-20 · Quality: GOOD",
- *     columns:  [{ key, header, width, type: "text"|"qty"|"money", pdf?: false }],
+ *     columns:  [{ key, header, width, type: "text"|"qty"|"money", pdf?: false,
+ *                  nullable?: true }],
  *     rows:     [ ...plain objects keyed by column key... ],
  *     totals:   { <column key>: value }        // optional; renders a TOTAL row
  *     note:     "…"                            // optional; italic caveat below
  *   }
+ *
+ * A `nullable` numeric column writes a dash where the value is null instead
+ * of falling through to 0. Costing reports need this: a 0 in a cost column
+ * reads as "this was free", which understates cost and flatters the margin.
+ * Columns without the flag behave exactly as before.
  */
 
 const ExcelJS = require("exceljs");
@@ -28,6 +34,22 @@ const MONEY = "#,##0.00";
 const QTY = "#,##0";
 
 const isNum = (c) => c.type === "qty" || c.type === "money";
+
+/** What an unknown figure looks like, in both formats. */
+const NO_VALUE = "—";
+const isBlank = (v) => v === null || v === undefined || v === "";
+
+/**
+ * A cell's value, keeping "not known" distinct from zero.
+ *
+ * Only columns that opt in with `nullable` can produce a dash; every other
+ * column keeps the previous behaviour of coercing to a number.
+ */
+function cellValue(c, v) {
+  if (!isNum(c)) return v ?? "";
+  if (c.nullable && isBlank(v)) return NO_VALUE;
+  return Number(v) || 0;
+}
 
 // ── Excel ────────────────────────────────────────────────────────────
 
@@ -90,16 +112,14 @@ async function toWorkbook({ title, subtitle, columns, rows, totals, note }, shee
 
   rows.forEach((r) => {
     styleCells(
-      ws.addRow(
-        columns.map((c) => (isNum(c) ? Number(r[c.key]) || 0 : r[c.key] ?? ""))
-      )
+      ws.addRow(columns.map((c) => cellValue(c, r[c.key])))
     );
   });
 
   if (totals) {
     const t = ws.addRow(
       columns.map((c, i) =>
-        i === 0 ? "TOTAL" : (c.key in totals ? Number(totals[c.key]) || 0 : "")
+        i === 0 ? "TOTAL" : (c.key in totals ? cellValue(c, totals[c.key]) : "")
       )
     );
     styleCells(t);
@@ -146,8 +166,11 @@ function toPdf({ title, subtitle, columns, rows, totals, note }) {
         maximumFractionDigits: dp,
       });
 
-    const cellText = (c, v) =>
-      isNum(c) ? num(v, c.type === "money" ? 2 : 0) : String(v ?? "");
+    const cellText = (c, v) => {
+      if (!isNum(c)) return String(v ?? "");
+      if (c.nullable && isBlank(v)) return NO_VALUE;
+      return num(v, c.type === "money" ? 2 : 0);
+    };
 
     function drawRow(cells, { head = false, bold = false } = {}) {
       const y = doc.y;
@@ -210,8 +233,11 @@ function toPdf({ title, subtitle, columns, rows, totals, note }) {
 
     if (note) {
       doc.moveDown(0.8);
+      // Anchored at the left margin: drawRow leaves doc.x at the last column,
+      // so without an explicit x the note starts under the final column and
+      // spills off the page.
       doc.font("Helvetica-Oblique").fontSize(8.5).fillColor("#8A5A00")
-        .text(note, { width: usable });
+        .text(note, left, doc.y, { width: usable });
     }
 
     doc.font("Helvetica").fontSize(7.5).fillColor("#888")

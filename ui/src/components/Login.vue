@@ -1,125 +1,92 @@
 <template>
-  <div class="nature-login-container">
-    <!-- Background Elements -->
-    <div class="nature-bg-overlay" />
-    <div class="nature-bg-pattern" />
+  <div class="login">
+    <!-- The brand poster. Its background is a flat orange, so it runs
+         seamlessly into the panel around it at any screen size. -->
+    <div class="login-brand">
+      <img
+        alt="Hanein Bakery. Mkate Halisi, Ladha Maridhawa"
+        class="login-poster"
+        src="/mkate.jpeg"
+      />
+    </div>
 
-    <!-- Main Card -->
-    <v-card class="nature-login-card" elevation="12">
-      <!-- Left Side - Visual -->
-      <div class="nature-visual-side">
-        <div class="nature-illustration">
-          <v-img class="nature-illustration-img" contain src="/mkate.jpeg" />
-        </div>
-      </div>
+    <main class="login-main">
+      <InstanceBadge class="login-badge" />
 
-      <!-- Right Side - Form -->
-      <div class="nature-form-side">
-        <div class="nature-form-header">
-          <v-icon color="success" size="40">mdi-bread-slice</v-icon>
-          <h2>Welcome to Bakery Management System</h2>
-          <p>Sign in to your account</p>
-        </div>
+      <div class="login-panel">
+        <h1 class="login-title">Sign in</h1>
+        <p class="login-subtitle">Bakery Management System</p>
 
         <v-alert
-          v-if="authStatus"
-          class="nature-alert"
-          density="compact"
+          v-if="loginError"
+          class="mb-6"
+          density="comfortable"
+          role="alert"
           type="error"
           variant="tonal"
         >
-          <strong>Invalid credentials</strong> - Please try again
+          {{ loginError }}
         </v-alert>
 
-        <v-form class="nature-form" @submit.prevent="authenticate">
+        <v-form @submit.prevent="authenticate">
+          <label class="login-label" for="login-username">Username</label>
           <v-text-field
+            id="login-username"
             v-model="state.username"
-            autocomplete="off"
-            class="nature-input"
-            color="success"
+            autocapitalize="none"
+            autocomplete="username"
+            :autofocus="$vuetify.display.width > 900"
+            class="login-field"
+            color="#b94610"
             :error-messages="v$.username.$errors.map((e) => e.$message)"
-            label="Username"
-            prepend-inner-icon="mdi-account-outline"
+            rounded="lg"
+            spellcheck="false"
             variant="outlined"
-            @blur="v$.username.$touch"
-            @input="v$.username.$touch"
           />
 
+          <label class="login-label" for="login-password">Password</label>
           <v-text-field
+            id="login-password"
             v-model="state.password"
-            :append-inner-icon="password_show ? 'mdi-eye' : 'mdi-eye-off'"
-            autocomplete="off"
-            class="nature-input"
-            color="success"
+            autocomplete="current-password"
+            class="login-field"
+            color="#b94610"
             :error-messages="v$.password.$errors.map((e) => e.$message)"
-            label="Password"
-            prepend-inner-icon="mdi-lock-outline"
-            :type="password_show ? 'text' : 'password'"
+            rounded="lg"
+            :type="passwordVisible ? 'text' : 'password'"
             variant="outlined"
-            @blur="v$.password.$touch"
-            @click:append-inner="password_show = !password_show"
-            @input="v$.password.$touch"
-          />
-
-          <div class="nature-actions">
-            <v-spacer />
-            <v-btn
-              color="success"
-              size="small"
-              variant="text"
-              @click="showForgotPassword = true"
-            >
-              Forgot password?
-            </v-btn>
-          </div>
+          >
+            <template #append-inner>
+              <v-btn
+                :aria-label="passwordVisible ? 'Hide password' : 'Show password'"
+                density="comfortable"
+                :icon="passwordVisible ? 'mdi-eye-off' : 'mdi-eye'"
+                size="small"
+                variant="text"
+                @click="passwordVisible = !passwordVisible"
+              />
+            </template>
+          </v-text-field>
 
           <v-btn
             block
-            class="nature-submit-btn"
-            color="success"
-            :disabled="v$.$invalid"
+            class="login-submit"
+            color="#b94610"
             :loading="loading"
-            size="large"
+            rounded="lg"
+            size="x-large"
             type="submit"
+            variant="flat"
           >
-            <v-icon left>mdi-login-variant</v-icon>
-            Sign In
+            Sign in
           </v-btn>
         </v-form>
-      </div>
-    </v-card>
 
-    <!-- Forgot Password Dialog -->
-    <v-dialog v-model="showForgotPassword" max-width="500">
-      <v-card class="nature-dialog">
-        <v-card-title class="nature-dialog-title">
-          <v-icon class="mr-2" color="success">mdi-key-variant</v-icon>
-          Password Assistance
-        </v-card-title>
-        <v-card-text>
-          <p>
-            Enter your email address to receive password reset instructions.
-          </p>
-          <v-text-field
-            autocomplete="off"
-            class="nature-dialog-input"
-            label="Email address"
-            prepend-inner-icon="mdi-email-outline"
-            variant="outlined"
-          />
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn
-            color="success"
-            variant="flat"
-            @click="showForgotPassword = false"
-          >
-            Send Instructions
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+        <p class="login-help">
+          Forgot your password? Ask your system administrator to reset it.
+        </p>
+      </div>
+    </main>
   </div>
 </template>
 
@@ -128,19 +95,17 @@ import { reactive, ref } from "vue";
 import { useStore } from "vuex";
 import { useRouter } from "vue-router";
 import { useVuelidate } from "@vuelidate/core";
-import { required } from "@vuelidate/validators";
-import VueCookies from "vue-cookies";
+import { helpers, required } from "@vuelidate/validators";
+import InstanceBadge from "@/components/shared/InstanceBadge.vue";
 
 export default {
+  components: { InstanceBadge },
   setup() {
     const store = useStore();
     const router = useRouter();
-    const authStatus = ref(false);
-    const password_show = ref(false);
+    const loginError = ref("");
+    const passwordVisible = ref(false);
     const loading = ref(false);
-    const rememberMe = ref(false);
-    const showForgotPassword = ref(false);
-    const appVersion = ref(process.env.VUE_APP_VERSION || "1.0.0");
 
     const state = reactive({
       username: "",
@@ -148,14 +113,21 @@ export default {
     });
 
     const rules = {
-      username: { required },
-      password: { required },
+      username: {
+        required: helpers.withMessage("Enter your username", required),
+      },
+      password: {
+        required: helpers.withMessage("Enter your password", required),
+      },
     };
 
     const v$ = useVuelidate(rules, state);
 
-    function authenticate() {
+    async function authenticate() {
+      if (loading.value || !(await v$.value.$validate())) return;
+
       loading.value = true;
+      loginError.value = "";
 
       fetch("/auth/login", {
         method: "POST",
@@ -165,10 +137,17 @@ export default {
           password: state.password,
         }),
       })
-        .then((response) => response.json())
+        .then((response) => {
+          // A server fault is not a wrong password; let catch report it.
+          if (response.status >= 500) {
+            throw new Error(`Login failed with status ${response.status}`);
+          }
+          return response.json();
+        })
         .then((authResp) => {
           if (!authResp.token) {
-            authStatus.value = true;
+            loginError.value =
+              "Wrong username or password. Check them and try again.";
             return;
           }
 
@@ -202,7 +181,8 @@ export default {
         })
         .catch((err) => {
           console.error(err);
-          authStatus.value = true;
+          loginError.value =
+            "Could not reach the system. Check your connection and try again.";
         })
         .finally(() => {
           loading.value = false;
@@ -210,12 +190,9 @@ export default {
     }
 
     return {
-      password_show,
-      authStatus,
+      passwordVisible,
+      loginError,
       loading,
-      rememberMe,
-      showForgotPassword,
-      appVersion,
       state,
       authenticate,
       v$,
@@ -225,229 +202,171 @@ export default {
 </script>
 
 <style scoped>
-.nature-login-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 100vh;
-  background-color: #f8faf7;
-  position: relative;
-  overflow: hidden;
-  padding: 20px;
+/* Colours are taken from the poster and the bread packaging. */
+.login {
+  --crust: #b94610;
+  --cream: #f9dca4;
+  --cocoa: #4a1a10;
+
+  /* Covers the app shell, so the page is always the full window. */
+  position: fixed;
+  inset: 0;
+  z-index: 1010;
+  display: grid;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+  overflow-y: auto;
+  background: #fffaf2;
+  color: var(--cocoa);
 }
 
-.nature-bg-overlay {
-  position: absolute;
+.login-brand {
+  position: sticky;
   top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--crust);
+}
+
+/* The striped band from the foot of the bread bag: the loaf stands on it. */
+.login-brand::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 44px;
   background: linear-gradient(
-    135deg,
-    rgba(24, 121, 79, 0.05) 0%,
-    rgba(46, 139, 87, 0.1) 100%
+    var(--cream) 0 5px,
+    #e2600f 5px 14px,
+    var(--cream) 14px 19px,
+    #e2600f 19px
   );
-  z-index: 0;
 }
 
-.nature-bg-pattern {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-image: url("/agriculture-pattern.svg");
-  background-size: 400px;
-  opacity: 0.03;
-  z-index: 0;
+.login-poster {
+  display: block;
+  height: min(calc(100% - 72px), 800px);
+  max-width: 100%;
+  object-fit: contain;
+  object-position: bottom;
+  /* The last rows of the photo are a dark line; tuck them under the band. */
+  margin-bottom: 36px;
+  /* Fade the photo's faint edge shading into the panel. */
+  mask-image: linear-gradient(to right, transparent, #000 5% 90%, transparent);
 }
 
-.nature-login-card {
-  display: flex;
-  max-width: 1000px;
-  width: 100%;
-  min-height: 600px;
-  border-radius: 16px;
-  overflow: hidden;
-  z-index: 1;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
-}
-
-.nature-visual-side {
-  flex: 1;
-  background: linear-gradient(135deg, #e70725 0%, #690512 100%);
-  /* padding: 40px; */
-  display: flex;
-  /* flex-direction: column; */
-  color: white;
-}
-
-.nature-logo-container {
-  margin-bottom: 40px;
-}
-
-.nature-illustration {
-  height: 100%;
-  flex: 1;
+.login-main {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 88px 32px 48px;
 }
 
-.nature-illustration-img {
+.login-badge {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+}
+
+.login-panel {
   width: 100%;
-  height: 100%;
-  filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.2));
+  max-width: 400px;
 }
 
-.nature-quote {
-  text-align: center;
-  margin-top: auto;
-  padding-top: 20px;
+.login-title {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
-.nature-quote h3 {
-  font-weight: 300;
-  font-size: 1.2rem;
-  margin-bottom: 10px;
+.login-subtitle {
+  margin: 8px 0 36px;
+  font-size: 1.0625rem;
+  color: #7a564a;
 }
 
-.nature-quote p {
+.login-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.9375rem;
   font-weight: 500;
-  font-size: 0.9rem;
-  opacity: 0.8;
 }
 
-.nature-divider {
-  margin: 15px auto;
-  width: 60px;
-  border-color: rgba(255, 255, 255, 0.3) !important;
+.login-field {
+  margin-bottom: 12px;
 }
 
-.nature-form-side {
-  flex: 1;
-  padding: 60px 50px;
-  background: white;
-  display: flex;
-  flex-direction: column;
+.login-field :deep(.v-field) {
+  background: #fff;
 }
 
-.nature-form-header {
-  text-align: center;
-  margin-bottom: 40px;
-}
-
-.nature-form-header h1 {
-  font-size: 1.8rem;
-  color: #2d3748;
-  margin: 15px 0 5px;
-}
-
-.nature-form-header p {
-  color: #718096;
-  font-size: 0.9rem;
-}
-
-.nature-alert {
-  margin-bottom: 25px;
-}
-
-.nature-form {
-  flex: 1;
-}
-
-.nature-input {
-  margin-bottom: 20px;
-}
-
-.nature-actions {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 25px;
-}
-
-.nature-submit-btn {
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  height: 48px;
-  text-transform: none;
-  font-size: 1rem;
-  margin-bottom: 25px;
-}
-
-.nature-form-divider {
-  margin: 25px 0;
-  color: #a0aec0;
-}
-
-.nature-social-login {
-  margin-bottom: 30px;
-}
-
-.nature-social-btn {
-  width: 100%;
-  height: 48px;
+.login-submit {
+  margin-top: 8px;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: 0;
   text-transform: none;
 }
 
-.nature-footer {
-  text-align: center;
-  margin-top: auto;
-  color: #718096;
-  font-size: 0.85rem;
+.login-submit:focus-visible {
+  outline: 3px solid var(--cocoa);
+  outline-offset: 2px;
 }
 
-.nature-footer p {
-  margin-bottom: 5px;
+.login-help {
+  margin-top: 24px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: #7a564a;
 }
 
-.nature-version {
-  font-size: 0.75rem;
-  opacity: 0.7;
-}
-
-.nature-dialog {
-  padding: 20px;
-}
-
-.nature-dialog-title {
-  display: flex;
-  align-items: center;
-  color: #18794f;
-  font-weight: 600;
-}
-
-.nature-dialog-input {
-  margin-top: 20px;
-}
-
-/* Responsive adjustments */
+/* Phones and upright tablets: the poster's name becomes a banner on top. */
 @media (max-width: 900px) {
-  .nature-visual-side {
-    display: none;
+  .login {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content 1fr;
   }
 
-  .nature-form-side {
-    padding: 40px 30px;
-  }
-}
-
-@media (max-width: 600px) {
-  .nature-login-container {
-    padding: 10px;
+  .login-brand {
+    position: relative;
+    height: auto;
+    padding-bottom: 19px;
   }
 
-  .nature-login-card {
-    min-height: auto;
+  .login-brand::after {
+    height: 19px;
   }
 
-  .nature-form-side {
-    padding: 30px 20px;
+  .login-poster {
+    width: min(100%, 440px);
+    height: auto;
+    margin: 0;
+    /* Only the top of the poster: the bakery's name. */
+    aspect-ratio: 534 / 206;
+    object-fit: cover;
+    object-position: top;
   }
 
-  .nature-form-header h1 {
-    font-size: 1.5rem;
+  .login-main {
+    align-items: flex-start;
+    padding: 40px 24px 32px;
+  }
+
+  .login-badge {
+    top: 16px;
+    right: 16px;
+  }
+
+  .login-title {
+    font-size: 2rem;
+  }
+
+  .login-subtitle {
+    margin-bottom: 28px;
   }
 }
 </style>

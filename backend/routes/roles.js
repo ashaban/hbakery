@@ -4,6 +4,7 @@ const pool = require("../db");
 const logger = require("../winston");
 const { requireTask } = require("../middleware/auth");
 const { recordAudit } = require("../modules/auditLog");
+const { whyInUse } = require("../modules/inUse");
 
 const router = express.Router();
 
@@ -135,6 +136,12 @@ router.delete("/:id", requireTask("can_add_settings"), async (req, res) => {
   try {
     const { id } = req.params;
     const existing = await pool.query("SELECT name, display FROM roles WHERE id=$1", [id]);
+    if (!existing.rows.length) return res.status(404).json({ error: "Role not found" });
+    // Deleting it would silently take the role away from these users.
+    const inUse = await whyInUse(
+      pool, "roles", id, existing.rows[0].display || existing.rows[0].name
+    );
+    if (inUse) return res.status(409).json({ error: inUse });
     await pool.query(`DELETE FROM roles WHERE id = $1`, [id]);
     await recordAudit(pool, {
       user: req.user,

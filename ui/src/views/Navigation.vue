@@ -59,6 +59,32 @@
 
     <!-- Main Menu -->
     <v-list class="px-3 py-2" density="comfortable" nav>
+      <v-list-item
+        v-if="can('can_see_main_dashboard')"
+        active-class="menu-item--active"
+        class="menu-item rounded-xl"
+        to="Home"
+        value="Home"
+      >
+        <template #prepend>
+          <v-avatar
+            class="menu-avatar"
+            color="deep-orange-lighten-5"
+            rounded="lg"
+            size="42"
+          >
+            <v-icon
+              color="deep-orange-darken-3"
+              icon="mdi-view-dashboard-outline"
+              size="20"
+            />
+          </v-avatar>
+        </template>
+        <v-list-item-title class="font-weight-medium menu-title">
+          Dashboard
+        </v-list-item-title>
+      </v-list-item>
+
       <!-- Operations Section -->
       <div class="menu-section">
         <v-list-subheader
@@ -303,6 +329,31 @@
         </v-list-item>
 
         <v-list-item
+          active-class="menu-item--active"
+          class="menu-item rounded-xl"
+          to="Notes"
+          value="Notes"
+        >
+          <template #prepend>
+            <v-avatar
+              class="menu-avatar"
+              color="amber-lighten-5"
+              rounded="lg"
+              size="42"
+            >
+              <v-icon
+                color="amber-darken-4"
+                icon="mdi-note-text-outline"
+                size="20"
+              />
+            </v-avatar>
+          </template>
+          <v-list-item-title class="font-weight-medium menu-title">
+            Notes
+          </v-list-item-title>
+        </v-list-item>
+
+        <v-list-item
           v-if="can('can_add_sale')"
           active-class="menu-item--active"
           class="menu-item rounded-xl"
@@ -475,6 +526,32 @@
           </template>
           <v-list-item-title class="font-weight-medium menu-title">
             Profit Dashboard
+          </v-list-item-title>
+        </v-list-item>
+
+        <v-list-item
+          v-if="can('can_see_cost_and_margin')"
+          active-class="menu-item--active"
+          class="menu-item rounded-xl"
+          to="CostMargin"
+          value="CostMargin"
+        >
+          <template #prepend>
+            <v-avatar
+              class="menu-avatar"
+              color="green-lighten-5"
+              rounded="lg"
+              size="42"
+            >
+              <v-icon
+                color="green-darken-2"
+                icon="mdi-chart-timeline-variant"
+                size="20"
+              />
+            </v-avatar>
+          </template>
+          <v-list-item-title class="font-weight-medium menu-title">
+            Cost &amp; Margin
           </v-list-item-title>
         </v-list-item>
 
@@ -711,7 +788,9 @@
 export default {
   data() {
     return {
-      mini: false,
+      // On a phone the open menu covers most of the page, so start with
+      // just the icons. The arrow still opens it.
+      mini: window.innerWidth < 900,
       drawer: true,
       hasNewPurchases: false,
     };
@@ -962,11 +1041,8 @@ export default {
   margin-bottom: 4px;
 }
 
-.v-navigation-drawer--rail .menu-item__prepend {
-  margin-right: 0;
-}
-
-.v-navigation-drawer--rail .menu-item__content {
+.v-navigation-drawer--rail .menu-item :deep(.v-list-item__spacer),
+.v-navigation-drawer--rail .menu-item :deep(.v-list-item__content) {
   display: none;
 }
 

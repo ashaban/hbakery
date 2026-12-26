@@ -1,4 +1,7 @@
 const pool = require("../db");
+// One entry point for costing, so a sale's margin here is the same figure the
+// Cost & Margin report gives it.
+const { costBySale } = require("./marginReport");
 
 // ---------------------------------------------------------
 //  Helper: Build Date Range
@@ -398,11 +401,32 @@ const salesController = {
         offset: (page - 1) * limit,
       });
 
+      // Cost and margin, but only for someone allowed to see costing — this
+      // exposes supplier prices and staff pay rates by arithmetic. Attached to
+      // the page being shown rather than every matching sale, so a wide filter
+      // does not turn the listing into a costing run.
+      if (req.user?.tasks?.includes("can_see_cost_and_margin")) {
+        const costs = await costBySale(pool, rows.map((r) => r.id));
+        for (const row of rows) {
+          const g = costs.get(row.id);
+          row.cost = g ? g.cost : null;
+          // A margin only where every line of the sale could be costed;
+          // otherwise it would read as better than it is.
+          row.margin = g && g.complete_lines === g.total_lines ? g.margin : null;
+          row.margin_pct = g && g.complete_lines === g.total_lines ? g.margin_pct : null;
+          row.costed_lines = g ? g.complete_lines : 0;
+          row.total_lines = g ? g.total_lines : 0;
+        }
+      }
+
       res.json({
         data: rows,
         totalPages,
         currentPage: Number(page),
         totalCount: total,
+        // Tells the screen whether to show the columns at all, rather than
+        // making it guess from nulls it cannot distinguish from "no data".
+        costing: !!req.user?.tasks?.includes("can_see_cost_and_margin"),
       });
     } catch (err) {
       console.error("Get sales error:", err);

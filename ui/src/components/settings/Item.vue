@@ -63,46 +63,15 @@
                 />
               </v-col>
               <v-col cols="12" sm="6">
-                <v-text-field
+                <PackSizeField
                   v-model="state.conversion_factor"
-                  autocomplete="off"
-                  bg-color="#BDBDBD"
-                  hint="How many human readable units equal 1 base unit"
-                  label="Conversion Factor"
-                  persistent-hint
-                  step="0.000001"
-                  type="number"
-                >
-                  <template #append>
-                    <span class="text-caption text-grey">
-                      1 {{ getUnitName(state.unit) || "base" }} =
-                      {{ state.conversion_factor || 0 }}
-                      {{ state.human_readable_unit || "human" }}
-                    </span>
-                  </template>
-                </v-text-field>
+                  :base-unit="getUnitName(state.unit)"
+                  :human-unit="state.human_readable_unit"
+                />
               </v-col>
             </v-row>
           </v-form>
 
-          <!-- Conversion Preview -->
-          <v-alert
-            v-if="state.human_readable_unit && state.conversion_factor"
-            border="start"
-            class="mt-4"
-            type="info"
-            variant="outlined"
-          >
-            <strong>Conversion Preview:</strong><br />
-            1 {{ getUnitName(state.unit) }} = {{ state.conversion_factor }}
-            {{ state.human_readable_unit }}<br />
-            10 {{ getUnitName(state.unit) }} =
-            {{ (10 * state.conversion_factor).toFixed(6) }}
-            {{ state.human_readable_unit }}<br />
-            100 {{ getUnitName(state.unit) }} =
-            {{ (100 * state.conversion_factor).toFixed(6) }}
-            {{ state.human_readable_unit }}
-          </v-alert>
         </v-card-text>
         <div class="d-flex justify-end">
           <v-btn
@@ -192,46 +161,15 @@
                 />
               </v-col>
               <v-col cols="12" sm="6">
-                <v-text-field
+                <PackSizeField
                   v-model="state.conversion_factor"
-                  autocomplete="off"
-                  bg-color="#BDBDBD"
-                  hint="How many human readable units equal 1 base unit"
-                  label="Conversion Factor"
-                  persistent-hint
-                  step="0.000001"
-                  type="number"
-                >
-                  <template #append>
-                    <span class="text-caption text-grey">
-                      1 {{ getUnitName(state.unit) || "base" }} =
-                      {{ state.conversion_factor || 0 }}
-                      {{ state.human_readable_unit || "human" }}
-                    </span>
-                  </template>
-                </v-text-field>
+                  :base-unit="getUnitName(state.unit)"
+                  :human-unit="state.human_readable_unit"
+                />
               </v-col>
             </v-row>
           </v-form>
 
-          <!-- Conversion Preview -->
-          <v-alert
-            v-if="state.human_readable_unit && state.conversion_factor"
-            border="start"
-            class="mt-4"
-            type="info"
-            variant="outlined"
-          >
-            <strong>Conversion Preview:</strong><br />
-            1 {{ getUnitName(state.unit) }} = {{ state.conversion_factor }}
-            {{ state.human_readable_unit }}<br />
-            10 {{ getUnitName(state.unit) }} =
-            {{ (10 * state.conversion_factor).toFixed(6) }}
-            {{ state.human_readable_unit }}<br />
-            100 {{ getUnitName(state.unit) }} =
-            {{ (100 * state.conversion_factor).toFixed(6) }}
-            {{ state.human_readable_unit }}
-          </v-alert>
         </v-card-text>
         <v-card-actions class="d-flex justify-end justify-space-between">
           <v-btn
@@ -327,8 +265,7 @@
         <div class="d-flex flex-column">
           <span class="font-weight-medium">{{ item.unit }}</span>
           <span v-if="item.human_readable_unit" class="text-caption text-grey">
-            (1 {{ item.unit }} = {{ item.conversion_factor }}
-            {{ item.human_readable_unit }})
+            {{ packSizeLabel(item.conversion_factor, item.human_readable_unit, item.unit) }}
           </span>
         </div>
       </template>
@@ -349,8 +286,11 @@ import { onMounted, reactive, ref } from "vue";
 import { useStore } from "vuex";
 import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
+import PackSizeField from "./PackSizeField.vue";
+import { packSizeLabel } from "@/utils/packSize.js";
 
 export default {
+  components: { PackSizeField },
   setup() {
     const store = useStore();
     const loading = ref(false);
@@ -398,6 +338,10 @@ export default {
       const unit = units.value.find((u) => u.id === unitId);
       return unit ? unit.name : "";
     };
+
+    // The field shows its own message; this only stops the save.
+    const packSizeOk = () =>
+      !state.human_readable_unit || Number(state.conversion_factor) > 0;
 
     function loadValues() {
       loading.value = true;
@@ -450,7 +394,7 @@ export default {
     async function create() {
       v$.value.$touch();
       const valid = await v$.value.$validate();
-      if (!valid) {
+      if (!valid || !packSizeOk()) {
         return;
       }
       loading.value = true;
@@ -459,7 +403,10 @@ export default {
       formData.append("name", state.name);
       formData.append("unit", state.unit);
       formData.append("human_readable_unit", state.human_readable_unit);
-      formData.append("conversion_factor", state.conversion_factor);
+      formData.append(
+        "conversion_factor",
+        state.human_readable_unit ? state.conversion_factor : 1,
+      );
 
       fetch("/items", {
         body: formData,
@@ -502,7 +449,7 @@ export default {
     async function saveEdit() {
       v$.value.$touch();
       const valid = await v$.value.$validate();
-      if (!valid) {
+      if (!valid || !packSizeOk()) {
         return;
       }
       loading.value = true;
@@ -510,7 +457,10 @@ export default {
       formData.append("name", state.name);
       formData.append("unit", state.unit);
       formData.append("human_readable_unit", state.human_readable_unit);
-      formData.append("conversion_factor", state.conversion_factor);
+      formData.append(
+        "conversion_factor",
+        state.human_readable_unit ? state.conversion_factor : 1,
+      );
 
       fetch("/items/" + editingItem.value.id, {
         body: formData,
@@ -565,8 +515,8 @@ export default {
             response.json().then((resp) => {
               store.commit("setMessage", {
                 type: "error",
-                text: "Failed to delete Item! " + resp.error,
-                timeout: 2000,
+                text: resp.error,
+                timeout: 10000,
               });
               return;
             });
@@ -635,6 +585,7 @@ export default {
       saveEdit,
       remove,
       getUnitName,
+      packSizeLabel,
     };
   },
 };

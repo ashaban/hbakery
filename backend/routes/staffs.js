@@ -6,6 +6,22 @@ const router = express.Router();
 const { requireTask } = require("../middleware/auth");
 const { recordAudit } = require("../modules/auditLog");
 
+// Mirrors the staff_types_known constraint and ui/src/utils/staffTypes.js.
+const STAFF_TYPES = ["production", "driver", "shopkeeper", "other"];
+
+/** Reads the comma-separated staff_types field; null when it was not sent. */
+function readStaffTypes(fields) {
+  const raw = fields.staff_types?.[0] ?? null;
+  if (raw === null) return null;
+  return [...new Set(raw.split(",").map((t) => t.trim()).filter(Boolean))];
+}
+
+function staffTypesProblem(types) {
+  if (!types.length) return "Choose at least one staff type";
+  const unknown = types.find((t) => !STAFF_TYPES.includes(t));
+  return unknown ? `Unknown staff type: ${unknown}` : null;
+}
+
 /**
  * 🟢 GET /staff — with pagination, search, and status filter
  */
@@ -29,6 +45,14 @@ router.get("/", requireTask("can_see_staffs"), async (req, res) => {
     where.push(`s.status = $${params.length}`);
   }
 
+  const type = (req.query.type || "").trim();
+  if (type === "none") {
+    where.push(`s.staff_types = '{}'`);
+  } else if (type) {
+    params.push(type);
+    where.push(`$${params.length} = ANY(s.staff_types)`);
+  }
+
   const whereSQL = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
   try {
@@ -39,7 +63,7 @@ router.get("/", requireTask("can_see_staffs"), async (req, res) => {
 
     const dataSql = `
       SELECT 
-        s.id, s.name, s.phone, s.position,
+        s.id, s.name, s.phone, s.position, s.staff_types,
         s.salary, s.daily_salary, TO_CHAR(s.hired_at, 'DD/MM/YYYY') AS hired_at,
         s.status
       FROM staff s
@@ -61,7 +85,7 @@ router.get("/", requireTask("can_see_staffs"), async (req, res) => {
 });
 
 /**
- * 🟢 GET /staffs/picker — name-only lookup for dropdowns (assigning a
+ * 🟢 GET /staffs/picker — name and type lookup for dropdowns (assigning a
  * production team leader, picking a loan borrower, etc). Deliberately not
  * gated by can_see_staffs and deliberately excludes phone/salary: those
  * are sensitive payroll fields the full staff list correctly protects,
@@ -71,7 +95,7 @@ router.get("/", requireTask("can_see_staffs"), async (req, res) => {
 router.get("/picker", async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, name FROM staff WHERE status = 'Active' ORDER BY name ASC`
+      `SELECT id, name, staff_types FROM staff WHERE status = 'Active' ORDER BY name ASC`
     );
     res.json({ data: result.rows });
   } catch (err) {
@@ -366,16 +390,20 @@ router.post("/", requireTask("can_add_staffs"), async (req, res) => {
 
     if (!name) return res.status(400).json({ error: "Name is required" });
 
+    const staff_types = readStaffTypes(fields);
+    const typeProblem = staffTypesProblem(staff_types || []);
+    if (typeProblem) return res.status(400).json({ error: typeProblem });
+
     try {
       // Begin transaction
       await pool.query("BEGIN");
 
       // 1. Insert into staff table
       const { rows } = await pool.query(
-        `INSERT INTO staff (name, phone, position, salary, status, hired_at, daily_salary)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO staff (name, phone, position, salary, status, hired_at, daily_salary, staff_types)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING *`,
-        [name, phone || null, position || null, salary, status, hired_at, daily_salary]
+        [name, phone || null, position || null, salary, status, hired_at, daily_salary, staff_types]
       );
 
       const newStaff = rows[0];
@@ -393,7 +421,7 @@ router.post("/", requireTask("can_add_staffs"), async (req, res) => {
         entity_type: "staff",
         entity_id: newStaff.id,
         description: `Added staff member ${name} (${position || "no position"})`,
-        details: { name, position, salary, status, hired_at },
+        details: { name, position, staff_types, salary, status, hired_at },
       });
 
       // Commit transaction
@@ -435,14 +463,19 @@ router.put("/:id", requireTask("can_edit_staffs"), async (req, res) => {
 
     if (!name) return res.status(400).json({ error: "Name is required" });
 
+    const staff_types = readStaffTypes(fields);
+    // Not sent means unchanged, so an older screen cannot wipe the types.
+    const typeProblem = staff_types && staffTypesProblem(staff_types);
+    if (typeProblem) return res.status(400).json({ error: typeProblem });
+
     try {
       await pool.query("BEGIN");
       const { rowCount } = await pool.query(
         `UPDATE staff
          SET name=$1, phone=$2, position=$3, salary=$4, status=$5, hired_at=$6,
-             daily_salary=$8
+             daily_salary=$8, staff_types=COALESCE($9, staff_types)
          WHERE id=$7`,
-        [name, phone || null, position || null, salary, status, hired_at, id, daily_salary]
+        [name, phone || null, position || null, salary, status, hired_at, id, daily_salary, staff_types]
       );
 
       if (rowCount === 0) {
@@ -465,7 +498,7 @@ router.put("/:id", requireTask("can_edit_staffs"), async (req, res) => {
         entity_type: "staff",
         entity_id: Number(id),
         description: `Edited staff member ${name} (${position || "no position"})`,
-        details: { name, position, salary, status, hired_at },
+        details: { name, position, staff_types, salary, status, hired_at },
       });
 
       await pool.query("COMMIT");

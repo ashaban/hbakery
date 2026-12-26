@@ -82,6 +82,7 @@ router.post("/", requireTask("can_schedule_production"), async (req, res) => {
         damaged_qty,
         reject_qty,
         oven_id,
+        units_per_load,
       } = prod;
 
       if (
@@ -149,6 +150,7 @@ router.post("/", requireTask("can_schedule_production"), async (req, res) => {
       await saveBakeForProduction(client, productionId, {
         product_id,
         oven_id: oven_id || null,
+        units_per_load: units_per_load || null,
         quantity: actual_qty || qty_product,
       });
 
@@ -514,6 +516,7 @@ router.put(
         await saveBakeForProduction(client, productionId, {
           product_id,
           oven_id: prod.oven_id || null,
+          units_per_load: prod.units_per_load || null,
           quantity: actual_qty || qty_product,
         });
 
@@ -685,7 +688,7 @@ router.post(
       // they hold no ingredients and were never made, so recording actual
       // output against them would resurrect them by the back door.
       const batchRes = await client.query(
-        `SELECT id, product_id, oven_id FROM product_production
+        `SELECT id, product_id, oven_id, bake_units_per_load FROM product_production
           WHERE batch_id = $1 AND cancelled_at IS NULL`,
         [batch_id]
       );
@@ -762,9 +765,10 @@ router.post(
         // is re-priced here against the quantity just recorded.
         await saveBakeForProduction(client, production_id, {
           product_id: existing.product_id,
-          // The oven named on this recording wins; otherwise keep whichever
-          // was already on the production.
+          // The oven and load size named on this recording win; otherwise
+          // keep whichever were already on the production.
           oven_id: prod.oven_id || existing.oven_id || null,
+          units_per_load: prod.oven_id ? prod.units_per_load : existing.bake_units_per_load,
           quantity: actual_qty,
         });
 
@@ -1385,6 +1389,7 @@ router.get(
         -- in force when it was saved. Returned so an edit reopens on the
         -- same oven instead of silently falling back to the default.
         pp.oven_id,
+        pp.bake_units_per_load,
         pp.bake_loads,
         pp.bake_minutes,
         pp.bake_litres,

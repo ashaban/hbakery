@@ -385,8 +385,8 @@ export default {
             response.json().then((resp) => {
               store.commit("setMessage", {
                 type: "error",
-                text: "Failed to delete Unit! " + resp.error,
-                timeout: 2000,
+                text: resp.error,
+                timeout: 10000,
               });
               return;
             });
@@ -395,7 +395,7 @@ export default {
               loadValues();
               store.commit("setMessage", {
                 type: "primary",
-                text: "Unit delete successfully!",
+                text: "Unit deleted successfully!",
                 timeout: 2000,
               });
             });

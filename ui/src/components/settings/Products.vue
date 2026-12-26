@@ -268,7 +268,11 @@
                 <p class="text-caption text-grey mb-3">
                   How long a load takes and how many units fit. Capacity is set
                   per oven because a bigger jiko holds more. Loads round up — a
-                  half-full oven still runs a full bake.
+                  half-full oven still runs a full bake. If some racks hold
+                  more than others, use
+                  <v-icon size="16">mdi-plus-box-multiple-outline</v-icon> to
+                  list the same oven again with its other units per load.
+                  Production then picks the one used.
                 </p>
 
                 <v-table v-if="state.ovens.length" density="compact">
@@ -278,7 +282,7 @@
                       <th class="text-right" style="width: 130px">MINUTES</th>
                       <th class="text-right" style="width: 140px">UNITS / LOAD</th>
                       <th class="text-center" style="width: 90px">DEFAULT</th>
-                      <th style="width: 50px" />
+                      <th style="width: 90px" />
                     </tr>
                   </thead>
                   <tbody>
@@ -293,6 +297,7 @@
                           :items="ovenOptions"
                           placeholder="Pick an oven"
                           variant="outlined"
+                          @update:model-value="matchMinutes(row)"
                         />
                       </td>
                       <td>
@@ -304,6 +309,7 @@
                           reverse
                           type="number"
                           variant="outlined"
+                          @update:model-value="shareMinutes(row)"
                         />
                       </td>
                       <td>
@@ -329,13 +335,27 @@
                           @click="setDefaultOven(i)"
                         />
                       </td>
-                      <td>
+                      <td class="text-no-wrap">
                         <v-btn
+                          aria-label="Same oven, another units per load"
+                          color="primary"
+                          :disabled="!row.oven_id"
+                          icon
+                          size="x-small"
+                          title="Same oven, another units per load"
+                          variant="text"
+                          @click="addLoadSize(i)"
+                        >
+                          <v-icon size="18">mdi-plus-box-multiple-outline</v-icon>
+                        </v-btn>
+                        <v-btn
+                          aria-label="Remove"
                           color="error"
                           icon
                           size="x-small"
+                          title="Remove"
                           variant="text"
-                          @click="state.ovens.splice(i, 1)"
+                          @click="removeOvenRow(i)"
                         >
                           <v-icon size="18">mdi-close</v-icon>
                         </v-btn>
@@ -343,7 +363,16 @@
                     </tr>
                   </tbody>
                 </v-table>
-                <div v-else class="text-body-2 text-grey">
+                <v-alert
+                  v-if="ovenProblem && ovensChecked"
+                  class="mt-3"
+                  density="compact"
+                  type="error"
+                  variant="tonal"
+                >
+                  {{ ovenProblem }}
+                </v-alert>
+                <div v-if="!state.ovens.length" class="text-body-2 text-grey">
                   No ovens set. Without one, this product's baking cost cannot
                   be worked out.
                 </div>
@@ -1065,7 +1094,7 @@
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-for="o in viewedProductOvens" :key="o.oven_id">
+                      <tr v-for="o in viewedProductOvens" :key="`${o.oven_id}:${o.units_per_load}`">
                         <td>
                           {{ o.oven_name }}
                           <v-chip
@@ -1237,9 +1266,15 @@ async function loadOvens () {
   }
 }
 
+// What the server holds, so ovens nobody touched are not saved again.
+let savedOvens = "[]";
+const ovensChecked = ref(false);
+
 /** Pulls the ovens already set for a product when its dialog opens. */
 async function loadProductOvens (productId) {
   state.ovens = [];
+  savedOvens = "[]";
+  ovensChecked.value = false;
   if (!productId) return;
   try {
     const res = await fetch(`/ovens/products/${productId}`);
@@ -1249,6 +1284,7 @@ async function loadProductOvens (productId) {
       units_per_load: Number(o.units_per_load),
       is_default: o.is_default,
     }));
+    savedOvens = JSON.stringify(state.ovens);
   } catch {
     state.ovens = [];
   }
@@ -1268,17 +1304,56 @@ function setDefaultOven (index) {
   state.ovens.forEach((o, i) => { o.is_default = i === index; });
 }
 
+/** The same oven again, for racks that hold a different number. */
+function addLoadSize (index) {
+  const { oven_id, bake_minutes } = state.ovens[index];
+  state.ovens.splice(index + 1, 0, {
+    oven_id, bake_minutes, units_per_load: null, is_default: false,
+  });
+}
+
+function removeOvenRow (index) {
+  const [gone] = state.ovens.splice(index, 1);
+  if (gone.is_default && state.ovens.length) setDefaultOven(0);
+}
+
+// The baking time does not depend on the racks, so every row of one oven
+// carries the same minutes.
+const sameOven = (row) =>
+  state.ovens.filter((o) => o !== row && o.oven_id && o.oven_id === row.oven_id);
+
+function shareMinutes (row) {
+  sameOven(row).forEach((o) => { o.bake_minutes = row.bake_minutes; });
+}
+
+function matchMinutes (row) {
+  const other = sameOven(row)[0];
+  if (other) row.bake_minutes = other.bake_minutes;
+}
+
+const ovenProblem = computed(() => {
+  if (state.ovens.some((o) => !o.oven_id || !(Number(o.bake_minutes) > 0) || !(Number(o.units_per_load) > 0))) {
+    return "Give every row an oven, its minutes and its units per load, or remove the row.";
+  }
+  const rows = state.ovens.map((o) => `${o.oven_id}:${Number(o.units_per_load)}`);
+  if (new Set(rows).size < rows.length) {
+    return "The same oven is listed twice with the same units per load. Change one or remove it.";
+  }
+  return null;
+});
+
 /** Saved separately from the product itself, against its own endpoint. */
 async function saveProductOvens (productId) {
-  const rows = state.ovens.filter(
-    (o) => o.oven_id && Number(o.bake_minutes) > 0 && Number(o.units_per_load) > 0,
-  );
-  if (!rows.length && !state.ovens.length) return;
-  await fetch(`/ovens/products/${productId}`, {
+  if (JSON.stringify(state.ovens) === savedOvens) return;
+  const res = await fetch(`/ovens/products/${productId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ovens: rows }),
+    body: JSON.stringify({ ovens: state.ovens }),
   });
+  if (!res.ok) {
+    const { error } = await res.json().catch(() => ({}));
+    throw new Error(`The product was saved, but its ovens were not. ${error || ""}`.trim());
+  }
 }
 
 
@@ -1676,6 +1751,8 @@ function activateAddDialog() {
     items: [],
     groups: [],
   });
+  savedOvens = "[]";
+  ovensChecked.value = false;
   dialog.value = true;
   v$.value.$reset();
 }
@@ -1744,7 +1821,8 @@ async function viewIngredients(item) {
 // Save & delete
 async function saveProduct() {
   v$.value.$touch();
-  if (v$.value.$invalid || hasGroupErrors.value) return;
+  ovensChecked.value = true;
+  if (v$.value.$invalid || hasGroupErrors.value || ovenProblem.value) return;
 
   loading.value = true;
   const formData = new FormData();
@@ -1765,24 +1843,30 @@ async function saveProduct() {
   const method = isEditing.value ? "PUT" : "POST";
   try {
     const res = await fetch(url, { method, body: formData });
-    if (!res.ok) throw new Error("Failed to save");
+    if (!res.ok) throw new Error("Failed to save product");
 
     // The ovens live on their own endpoint, so they are saved once the
     // product exists and has an id to hang them off.
     const saved = await res.json().catch(() => null);
-    const productId = editingId.value || saved?.id || saved?.data?.id;
-    if (productId) await saveProductOvens(productId);
+    const done = isEditing.value ? "Product updated!" : "Product added!";
+    if (!isEditing.value) {
+      // It exists from here on, so if its ovens are refused, saving again
+      // updates it rather than adding it twice.
+      editingId.value = saved.product_id;
+      isEditing.value = true;
+    }
+    await saveProductOvens(editingId.value);
 
     dialog.value = false;
     loadValues();
     store.commit("setMessage", {
       type: "success",
-      text: isEditing.value ? "Product updated!" : "Product added!",
+      text: done,
     });
-  } catch {
+  } catch (err) {
     store.commit("setMessage", {
       type: "error",
-      text: "Failed to save product",
+      text: err.message || "Failed to save product",
     });
   } finally {
     loading.value = false;
@@ -1791,12 +1875,21 @@ async function saveProduct() {
 
 async function removeProduct() {
   loading.value = true;
-  await fetch(`/products/${editingId.value}`, { method: "DELETE" });
-  confirmDeleteDialog.value = false;
-  dialog.value = false;
-  loadValues();
-  store.commit("setMessage", { type: "success", text: "Product deleted!" });
-  loading.value = false;
+  try {
+    const res = await fetch(`/products/${editingId.value}`, { method: "DELETE" });
+    if (!res.ok) {
+      const { error } = await res.json().catch(() => ({}));
+      throw new Error(error || "Failed to delete product");
+    }
+    dialog.value = false;
+    loadValues();
+    store.commit("setMessage", { type: "success", text: "Product deleted!" });
+  } catch (err) {
+    store.commit("setMessage", { type: "error", text: err.message, timeout: 10000 });
+  } finally {
+    confirmDeleteDialog.value = false;
+    loading.value = false;
+  }
 }
 
 onMounted(() => {

@@ -400,6 +400,43 @@
           </div>
         </template>
 
+        <!--
+          Cost and margin. A dash means the figure could not be worked out,
+          which is not the same as zero — the tooltip says how much of the
+          sale could be costed so the dash is never read as "nothing".
+        -->
+        <template #item.cost="{ item }">
+          <div class="text-right">
+            <span v-if="item.cost == null" class="text-grey">&mdash;</span>
+            <template v-else>{{ money(item.cost) }}</template>
+          </div>
+        </template>
+
+        <template #item.margin="{ item }">
+          <div class="text-right">
+            <v-tooltip location="top">
+              <template #activator="{ props }">
+                <span
+                  v-bind="props"
+                  :class="marginClass(item)"
+                >
+                  <template v-if="item.margin == null">&mdash;</template>
+                  <template v-else>
+                    {{ money(item.margin) }}
+                    <span v-if="item.margin_pct != null" class="text-caption">
+                      ({{ item.margin_pct }}%)
+                    </span>
+                  </template>
+                </span>
+              </template>
+              <span>
+                {{ item.costed_lines }} of {{ item.total_lines }} lines fully
+                costed{{ item.margin == null ? " — no margin until all of them are" : "" }}
+              </span>
+            </v-tooltip>
+          </div>
+        </template>
+
         <template #item.actions="{ item }">
           <div class="d-flex justify-end">
             <v-tooltip location="top">
@@ -730,18 +767,37 @@ const timeRanges = [
 ];
 
 // Table headers (read-only)
-const headers = [
-  { title: "ID", key: "id", sortable: true },
-  { title: "Date", key: "sale_date", sortable: true },
-  { title: "Outlet", key: "outlet", sortable: true },
-  { title: "Customer", key: "customer_name", sortable: true },
-  { title: "Items", key: "items_count", align: "center", sortable: true },
-  { title: "Qty", key: "total_qty", align: "center", sortable: true },
-  { title: "Total", key: "total_amount", align: "end", sortable: true },
-  { title: "Paid", key: "paid_amount", align: "end", sortable: true },
-  { title: "Balance", key: "balance", align: "end", sortable: true },
-  { title: "Actions", key: "actions", sortable: false, align: "end" },
-];
+// Whether this user may see costing. Set from the server's response rather
+// than guessed from the data, so an all-null column is never mistaken for
+// "no permission" or the reverse.
+const showCosting = ref(false);
+
+const headers = computed(() => {
+  const cols = [
+    { title: "ID", key: "id", sortable: true },
+    { title: "Date", key: "sale_date", sortable: true },
+    { title: "Outlet", key: "outlet", sortable: true },
+    { title: "Customer", key: "customer_name", sortable: true },
+    { title: "Items", key: "items_count", align: "center", sortable: true },
+    { title: "Qty", key: "total_qty", align: "center", sortable: true },
+    { title: "Total", key: "total_amount", align: "end", sortable: true },
+    { title: "Paid", key: "paid_amount", align: "end", sortable: true },
+    { title: "Balance", key: "balance", align: "end", sortable: true },
+  ];
+  if (showCosting.value) {
+    cols.push(
+      { title: "Cost", key: "cost", align: "end", sortable: true },
+      { title: "Margin", key: "margin", align: "end", sortable: true },
+    );
+  }
+  cols.push({ title: "Actions", key: "actions", sortable: false, align: "end" });
+  return cols;
+});
+
+function marginClass (item) {
+  if (item.margin == null) return "text-grey";
+  return item.margin >= 0 ? "text-success" : "text-error";
+}
 
 // Helper functions
 function money(v) {
@@ -858,8 +914,13 @@ async function loadSales() {
     const res = await fetch(`/sales/salesanalytics?${params}`);
     const data = await res.json();
     sales.value = data.data || [];
+    showCosting.value = !!data.costing;
     totalRecords.value = data.totalCount || 0;
   } catch (e) {
+    store.commit("setMessage", {
+      type: "error",
+      text: e.message || "Failed to load sales",
+    });
   } finally {
     loading.value = false;
   }
@@ -1160,6 +1221,9 @@ async function exportReport (format) {
     if (filters.payment_status)
       params.append("payment_status", filters.payment_status);
     params.append("format", format);
+    // Ask for the costing columns only when the screen is showing them, so
+    // the file matches what the person downloading it was looking at.
+    if (showCosting.value) params.append("costing", "true");
 
     const res = await fetch(`/sales/salesanalytics/export?${params}`);
     if (!res.ok) {
@@ -1244,6 +1308,10 @@ async function openViewDialog(row) {
 
     showViewDialog.value = true;
   } catch (e) {
+    store.commit("setMessage", {
+      type: "error",
+      text: e.message || "Failed to load this sale",
+    });
   } finally {
     loading.value = false;
   }

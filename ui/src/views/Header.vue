@@ -6,7 +6,7 @@
 
     <InstanceBadge class="ml-2" />
 
-    <v-app-bar-title class="text-center text-yellow font-weight-bold">
+    <v-app-bar-title class="d-none d-md-block text-center text-yellow font-weight-bold">
       Hanein Tanzania Investment | Bakery Management System
     </v-app-bar-title>
 

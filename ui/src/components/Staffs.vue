@@ -21,6 +21,14 @@
             label="Filter by Status"
           />
         </v-col>
+        <v-col cols="12" sm="2">
+          <v-select
+            v-model="filters.type"
+            clearable
+            :items="[...STAFF_TYPES, { value: 'none', title: 'Not set' }]"
+            label="Filter by Type"
+          />
+        </v-col>
         <v-col cols="12" sm="3">
           <DateField v-model="filters.hiredDate" placeholder="From" />
         </v-col>
@@ -67,6 +75,20 @@
       :loading="loading"
       @update:options="loadValues"
     >
+      <template #item.staff_types="{ item }">
+        <v-chip
+          v-for="t in item.staff_types"
+          :key="t"
+          class="mr-1"
+          :color="staffType(t).color"
+          label
+          size="small"
+        >
+          {{ staffType(t).title }}
+        </v-chip>
+        <span v-if="!item.staff_types?.length" class="text-grey text-caption">Not set</span>
+      </template>
+
       <template #item.salary="{ item }">
         {{ formatCurrency(item.salary) }}
       </template>
@@ -167,6 +189,21 @@
               autocomplete="off"
               bg-color="#E0E0E0"
               label="Phone Number"
+            />
+
+            <v-select
+              v-model="state.staff_types"
+              bg-color="#E0E0E0"
+              chips
+              class="mb-3"
+              closable-chips
+              :error-messages="v$.staff_types.$errors.map((e) => e.$message)"
+              hint="Only Production staff can be picked for shifts and productions. Choose more than one if they cover two jobs."
+              :items="STAFF_TYPES"
+              label="Staff Type"
+              multiple
+              persistent-hint
+              @blur="v$.staff_types.$touch"
             />
 
             <v-text-field
@@ -561,9 +598,10 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import { useVuelidate } from "@vuelidate/core";
-import { minValue, required } from "@vuelidate/validators";
+import { helpers, minValue, required } from "@vuelidate/validators";
 import { useStore } from "vuex";
 import { formatDMY, parseFlexibleDMY } from "@/utils/date.js";
+import { STAFF_TYPES, staffType } from "@/utils/staffTypes.js";
 import DateField from "@/components/shared/DateField.vue";
 
 // store
@@ -593,6 +631,7 @@ const selectedStaff = ref(null);
 const filters = reactive({
   search: "",
   status: "",
+  type: null,
   hiredDate: null,
 });
 
@@ -600,6 +639,7 @@ const filters = reactive({
 const headers = [
   { title: "Name", key: "name" },
   { title: "Phone", key: "phone" },
+  { title: "Type", key: "staff_types", sortable: false },
   { title: "Position", key: "position" },
   { title: "Monthly Salary", key: "salary" },
   { title: "Daily Rate", key: "daily_salary" },
@@ -632,6 +672,7 @@ const staffContractHeaders = [
 // form state
 const state = reactive({
   name: "",
+  staff_types: [],
   phone: "",
   position: "",
   salary: "",
@@ -659,6 +700,9 @@ const rehireState = reactive({
 // validation
 const rules = {
   name: { required },
+  staff_types: {
+    required: helpers.withMessage("Choose at least one staff type", required),
+  },
   salary: { required, minValue: minValue(0) },
   hired_at: { required },
 };
@@ -805,6 +849,7 @@ async function loadValues() {
   });
   if (filters.search) params.append("search", filters.search);
   if (filters.status) params.append("status", filters.status);
+  if (filters.type) params.append("type", filters.type);
   if (filters.hiredDate) {
     // Format date to YYYY-MM-DD for backend
     const date = new Date(filters.hiredDate);
@@ -879,6 +924,7 @@ function applyFilters() {
 function resetFilters() {
   filters.search = "";
   filters.status = "";
+  filters.type = null;
   filters.hiredDate = null;
   page.value = 1;
   loadValues();
@@ -889,6 +935,7 @@ function activateAddDialog() {
   isEditing.value = false;
   Object.assign(state, {
     name: "",
+    staff_types: [],
     phone: "",
     position: "",
     salary: "",
@@ -905,10 +952,13 @@ function activateEditDialog(item) {
   editingId.value = item.id;
   Object.assign(state, {
     ...item,
+    staff_types: [...(item.staff_types || [])],
     hired_at: item.hired_at || formatDMY(new Date()),
   });
   dialog.value = true;
   v$.value.$reset();
+  // Save is disabled without a type, so say why straight away.
+  if (!state.staff_types.length) v$.value.staff_types.$touch();
 }
 
 async function activateEndContractDialog(item) {
@@ -1051,6 +1101,7 @@ async function saveStaff() {
   const formData = new FormData();
   formData.append("name", state.name);
   formData.append("phone", state.phone);
+  formData.append("staff_types", state.staff_types.join(","));
   formData.append("position", state.position);
   formData.append("salary", state.salary);
   formData.append("daily_salary", state.daily_salary ?? "");

@@ -5,6 +5,17 @@ const formidable = require("formidable");
 const pool = require("../db");
 const { requireTask } = require("../middleware/auth");
 const { recordAudit } = require("../modules/auditLog");
+const { whyInUse, isStillReferenced } = require("../modules/inUse");
+
+/** Blank means 1. Returns null for anything that is not a number above zero. */
+function readFactor(fields) {
+  const raw = (fields.conversion_factor?.[0] ?? "").trim();
+  if (!raw) return "1";
+  const n = Number(raw);
+  // The text is stored as sent, so no digits are lost on the way.
+  return Number.isFinite(n) && n > 0 ? raw : null;
+}
+const BAD_FACTOR = "The conversion must be a number above zero";
 
 // Deliberately not gated by can_see_settings: ingredient names/availability
 // are basic reference data the Purchases and Production pages need,
@@ -46,13 +57,16 @@ router.post("/", requireTask("can_add_settings"), async (req, res) => {
   const form = new formidable.IncomingForm();
   form.parse(req, async (err, fields, files) => {
     try {
+      if (err) return res.status(400).json({ error: "Invalid form data" });
+      const factor = readFactor(fields);
+      if (!factor) return res.status(400).json({ error: BAD_FACTOR });
       const result = await pool.query(
         "INSERT INTO item (name, unit_id, human_readable_unit, conversion_factor) VALUES ($1, $2, $3, $4) RETURNING *",
         [
           fields.name?.[0],
           fields.unit?.[0],
           fields.human_readable_unit?.[0] || null,
-          fields.conversion_factor?.[0] || 1,
+          factor,
         ]
       );
       await recordAudit(pool, {
@@ -96,13 +110,16 @@ router.put("/:id", requireTask("can_add_settings"), async (req, res) => {
   const form = new formidable.IncomingForm();
   form.parse(req, async (err, fields, files) => {
     try {
+      if (err) return res.status(400).json({ error: "Invalid form data" });
+      const factor = readFactor(fields);
+      if (!factor) return res.status(400).json({ error: BAD_FACTOR });
       const result = await pool.query(
         "UPDATE item SET name=$1, unit_id=$2, human_readable_unit=$3, conversion_factor=$4 WHERE id=$5 RETURNING *",
         [
           fields.name?.[0],
           fields.unit?.[0],
           fields.human_readable_unit?.[0] || null,
-          fields.conversion_factor?.[0] || 1,
+          factor,
           id,
         ]
       );
@@ -124,6 +141,9 @@ router.put("/:id", requireTask("can_add_settings"), async (req, res) => {
 router.delete("/:id", requireTask("can_add_settings"), async (req, res) => {
   try {
     const existing = await pool.query("SELECT name FROM item WHERE id=$1", [req.params.id]);
+    if (!existing.rows.length) return res.status(404).json({ error: "Ingredient not found" });
+    const inUse = await whyInUse(pool, "item", req.params.id, existing.rows[0].name);
+    if (inUse) return res.status(409).json({ error: inUse });
     await pool.query("DELETE FROM item WHERE id=$1", [req.params.id]);
     await recordAudit(pool, {
       user: req.user,
@@ -134,6 +154,9 @@ router.delete("/:id", requireTask("can_add_settings"), async (req, res) => {
     });
     res.json({ message: "Item deleted" });
   } catch (err) {
+    if (isStillReferenced(err)) {
+      return res.status(409).json({ error: "This ingredient is in use, so it can't be deleted." });
+    }
     res.status(500).json({ error: err.message });
   }
 });

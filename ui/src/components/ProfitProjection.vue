@@ -8,6 +8,21 @@
             <v-icon class="mr-3" large>mdi-chart-arc</v-icon>
             Profit Projection Dashboard
           </v-card-title>
+          <!--
+            This screen predates the costing engine and still divides monthly
+            salary by 30 for labour. Cost & Margin uses the shift crew actually
+            on duty, so the two will not agree on the same production.
+          -->
+          <v-card-text class="pt-0">
+            <v-alert density="compact" type="info" variant="tonal">
+              <strong>An estimate, not the costed record.</strong>
+              Labour here is monthly salary divided by 30, and baking, delivery
+              and selling are not included at all. For what a production
+              actually cost, use
+              <router-link class="text-primary" to="/ReportsList">
+                Reports &rarr; Cost &amp; Margin</router-link>.
+            </v-alert>
+          </v-card-text>
         </v-card>
       </v-col>
     </v-row>
@@ -182,10 +197,10 @@
                   item-title="name"
                   item-value="id"
                   :items="ingredientOptions"
-                  spellcheck="false"
                   label="Ingredients"
                   multiple
                   prepend-inner-icon="mdi-food-apple"
+                  spellcheck="false"
                   variant="outlined"
                 />
               </v-col>
@@ -204,10 +219,10 @@
                   item-title="name"
                   item-value="id"
                   :items="productOptions"
-                  spellcheck="false"
                   label="Products"
                   multiple
                   prepend-inner-icon="mdi-package-variant"
+                  spellcheck="false"
                   variant="outlined"
                 />
               </v-col>
@@ -230,9 +245,9 @@
                   item-value="id"
                   :items="leaderOptions"
                   label="Team Leader"
-                  spellcheck="false"
                   persistent-hint
                   prepend-inner-icon="mdi-account-tie"
+                  spellcheck="false"
                   variant="outlined"
                 />
               </v-col>

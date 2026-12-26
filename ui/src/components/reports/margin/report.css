@@ -1,0 +1,483 @@
+.margin {
+  padding: 14px clamp(12px, 2vw, 24px) 40px;
+  border-radius: 18px;
+  background: #fff8ee;
+}
+
+/* Opened from the menu, there is no reports page around it to give it room. */
+.v-main > .margin {
+  max-width: 1400px;
+  margin: 16px auto;
+  width: calc(100% - 32px);
+}
+
+.tip {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 16px;
+}
+
+.top h1 {
+  font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+}
+
+.top p {
+  margin-top: 4px;
+  color: var(--soft);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.basis {
+  display: flex;
+  padding: 4px;
+  border-radius: 12px;
+  background: #fbe8cf;
+}
+
+.basis button {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-weight: 500;
+  transition: background 0.25s, color 0.25s;
+}
+
+.basis button[aria-pressed="true"] {
+  background: var(--crust);
+  color: #fff;
+  font-weight: 700;
+}
+
+.periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.periods button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+
+.periods button:hover {
+  background: #fbe8cf;
+}
+
+.periods button[aria-pressed="true"] {
+  background: var(--cocoa);
+  color: #fff;
+}
+
+.find {
+  flex: 1 1 260px;
+  max-width: 420px;
+  margin-left: auto;
+}
+
+.custom-error {
+  margin-bottom: 12px;
+  color: #b3261e;
+  font-size: 0.875rem;
+}
+
+.scope {
+  margin: 10px 0 14px;
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+
+/* Where you are */
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.trail > button:first-child {
+  min-height: 38px;
+  font-weight: 700;
+  color: #9c390b;
+}
+
+.trail button:disabled {
+  opacity: 1;
+  color: var(--cocoa);
+}
+
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 10px;
+  background: var(--cream);
+  animation: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.crumb button {
+  padding: 4px 4px 4px 12px;
+  text-align: left;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.crumb small {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.crumb .drop {
+  padding: 10px;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+.open-story {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin-left: auto;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--crust);
+  color: #fff;
+  font-weight: 700;
+}
+
+.split {
+  transition: opacity 0.25s;
+}
+
+.split.busy {
+  opacity: 0.5;
+}
+
+/* What stands out */
+.hints {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(230px, 40%), 1fr));
+  gap: 10px;
+}
+
+.hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #fdf1e1;
+  text-align: left;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  transition: transform 0.2s, background 0.2s;
+  animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+
+.hint:hover {
+  transform: translateY(-3px);
+  background: #fbe8cf;
+}
+
+.hint strong {
+  display: block;
+  font-size: 0.9375rem;
+}
+
+.hint .v-icon { color: #a86700; }
+.hint.good .v-icon { color: #1f7359; }
+.hint.bad .v-icon { color: #b3261e; }
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* Break down by */
+.dims {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dims button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 19px;
+  background: #fdf5ea;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  transition: background 0.2s, color 0.2s;
+}
+
+.dims button:hover {
+  background: #fbe8cf;
+}
+
+.dims button[aria-pressed="true"] {
+  background: var(--cocoa);
+  color: #fff;
+}
+
+.blank {
+  margin: 8px 0 0;
+}
+
+.dims + .foot + *,
+.dims + * {
+  margin-top: 16px;
+}
+
+.dims + .foot {
+  margin-top: 8px;
+}
+
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  border-radius: 10px;
+  background: #fdf1e1;
+}
+
+.switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+}
+
+.switch button[aria-pressed="true"] {
+  background: #fff;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgb(74 26 16 / 20%);
+}
+
+/* The ranking */
+.groups {
+  container-type: inline-size;
+}
+
+.g-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.2fr) minmax(90px, 1.3fr) 54px 54px 58px 112px 84px;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  background: #fff;
+}
+
+.g-row:has(.open) {
+  grid-template-columns: minmax(150px, 1.5fr) minmax(70px, 1fr) 54px 54px 58px 112px 84px 28px;
+}
+
+.g-row:not(.g-head):hover {
+  background: #fdf8f0;
+}
+
+.g-row > span:not(.name, .bar) {
+  text-align: right;
+}
+
+.g-head {
+  border-top: 0;
+  padding-bottom: 4px;
+}
+
+.g-head button {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--soft);
+  text-align: inherit;
+}
+
+.g-head button:hover {
+  color: var(--cocoa);
+  text-decoration: underline;
+}
+
+.name button {
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.g-row:not(.g-head) .name button {
+  color: #9c390b;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+
+.g-row:not(.g-head):hover .name button {
+  text-decoration-color: currentcolor;
+}
+
+.g-row small {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--soft);
+}
+
+.g-row b {
+  font-weight: 700;
+}
+
+.open button {
+  color: var(--crust);
+}
+
+.stack {
+  display: flex;
+  height: 16px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #fdf5ea;
+}
+
+.stack i {
+  display: block;
+  height: 100%;
+  transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hatch {
+  background: repeating-linear-gradient(135deg, #ecd9bf 0 5px, #f8eddc 5px 10px) !important;
+}
+
+.slide-move {
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.slide-enter-active {
+  transition: opacity 0.35s, transform 0.35s;
+}
+
+.slide-enter-from {
+  opacity: 0;
+  transform: translateX(18px);
+}
+
+.slide-leave-active {
+  display: none;
+}
+
+.more {
+  margin-top: 12px;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 14px;
+  font-size: 0.8125rem;
+  color: var(--soft);
+}
+
+.key i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+
+.chart-note {
+  margin-top: 0;
+}
+
+.big {
+  height: 460px;
+}
+
+@container (max-width: 600px) {
+  .g-row,
+  .g-row:has(.open) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+
+  .name,
+  .bar {
+    grid-column: 1 / -1;
+  }
+
+  .g-row > span:not(.name, .bar) {
+    text-align: left;
+  }
+
+  .g-row:not(.g-head) > .units::before { content: "Units"; }
+  .g-row:not(.g-head) > .revenue::before { content: "Sales"; }
+  .g-row:not(.g-head) > .cost::before { content: "Known cost"; }
+  .g-row:not(.g-head) > .kept::before { content: "Kept"; }
+  .g-row:not(.g-head) > .unit::before { content: "Per unit"; }
+
+  .g-row:not(.g-head) > span::before {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--soft);
+  }
+
+  .g-head .bar {
+    display: none;
+  }
+
+  .g-row > .open {
+    grid-column: 1 / -1;
+  }
+}

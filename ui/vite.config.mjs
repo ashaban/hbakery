@@ -54,7 +54,7 @@ export default defineConfig({
         navigateFallbackDenylist: [
           // Lowercase only, deliberately: the API path is /orders while
           // the SPA's own page is /Orders, and these must not collide.
-          /^\/(users|items|units|outlets|purchases|products|productions|productionPlans|stocktransfers|sales|productOut|expenditures|staffs|loans|payables|payroll|customers|reports|auth|roles|tasks|isTokenActive|auditlog|orders|geo|customerAuth|shop|boards|boardForms|shifts|delivery|ovens)(\/|$)/,
+          /^\/(users|items|units|outlets|purchases|products|productions|productionPlans|stocktransfers|sales|productOut|expenditures|staffs|loans|payables|payroll|customers|reports|auth|roles|tasks|isTokenActive|auditlog|orders|geo|customerAuth|shop|boards|boardForms|shifts|delivery|ovens|notes)(\/|$)/,
         ],
       },
       manifest: {
@@ -213,6 +213,10 @@ export default defineConfig({
         logLevel: "debug",
       },
       "^/delivery": {
+        target: "http://localhost:3007/",
+        logLevel: "debug",
+      },
+      "^/notes": {
         target: "http://localhost:3007/",
         logLevel: "debug",
       },

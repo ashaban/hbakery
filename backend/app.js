@@ -65,6 +65,7 @@ const stockTransfersRoutes = require("./routes/stocktransfers");
 const salesRoutes = require("./routes/sales");
 const productOutRoutes = require("./routes/productOut");
 const expenditureRoutes = require("./routes/expenditure");
+const notesRoutes = require("./routes/notes");
 const staffRoutes = require("./routes/staffs");
 const customersRoutes = require("./routes/customers");
 const loansRoutes = require("./routes/loans");
@@ -152,7 +153,7 @@ const apiPrefixes = [
   "/productions", "/productionPlans", "/stocktransfers", "/sales", "/productOut", "/expenditures",
   "/staffs", "/loans", "/payables", "/payroll", "/customers", "/reports", "/auth", "/roles", "/tasks",
   "/isTokenActive", "/auditlog", "/orders", "/geo", "/customerAuth", "/shop", "/boards", "/boardForms",
-  "/shifts", "/delivery", "/ovens",
+  "/shifts", "/delivery", "/ovens", "/notes",
 ];
 app.use((req, res, next) => {
   const isApiRequest = apiPrefixes.some(
@@ -183,6 +184,7 @@ app.use(jwtValidator);
 app.use("/boards", boardRoutes);
 app.use("/delivery", deliveryRoutes);
 app.use("/ovens", ovenRoutes);
+app.use("/notes", notesRoutes);
 app.use("/shifts", shiftRoutes);
 app.use("/orders", ordersRoutes);
 app.use("/users", usersRoutes);

@@ -233,6 +233,15 @@
     </div>
 
     <!-- Dynamic Report Viewer -->
+    <!-- A full-page report brings its own title and layout. -->
+    <div v-else-if="activeReport.fullPage" class="report-viewer">
+      <v-btn color="#9c390b" variant="text" @click="activeReport = null">
+        <v-icon start>mdi-arrow-left</v-icon>
+        All reports
+      </v-btn>
+      <component :is="activeReport.component" />
+    </div>
+
     <div v-else class="report-viewer">
       <v-card class="mb-4" elevation="4">
         <v-card-text class="pa-4">
@@ -321,7 +330,8 @@ const reports = ref([
   {
     title: "Cost & Margin",
     description:
-      "What every unit sold cost to make, move and sell, and what was left over. Broken down by product, outlet and day.",
+      "Follow the margin of anything: a production, product, car, shop, driver or day, down to a single sale and how its cost was worked out.",
+    fullPage: true,
     icon: "mdi-chart-timeline-variant",
     category: "Costing",
     frequency: "Daily",

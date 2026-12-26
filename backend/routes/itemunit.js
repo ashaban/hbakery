@@ -5,6 +5,7 @@ const router = express.Router();
 const pool = require("../db");
 const { requireTask } = require("../middleware/auth");
 const { recordAudit } = require("../modules/auditLog");
+const { whyInUse, isStillReferenced } = require("../modules/inUse");
 
 // Create Unit
 router.post("/", requireTask("can_add_settings"), (req, res) => {
@@ -67,6 +68,9 @@ router.put("/:id", requireTask("can_add_settings"), async (req, res) => {
 router.delete("/:id", requireTask("can_add_settings"), async (req, res) => {
   try {
     const existing = await pool.query("SELECT name FROM itemunit WHERE id=$1", [req.params.id]);
+    if (!existing.rows.length) return res.status(404).json({ error: "Unit not found" });
+    const inUse = await whyInUse(pool, "itemunit", req.params.id, existing.rows[0].name);
+    if (inUse) return res.status(409).json({ error: inUse });
     await pool.query("DELETE FROM itemunit WHERE id=$1", [req.params.id]);
     await recordAudit(pool, {
       user: req.user,
@@ -77,6 +81,9 @@ router.delete("/:id", requireTask("can_add_settings"), async (req, res) => {
     });
     res.json({ message: "Unit deleted" });
   } catch (err) {
+    if (isStillReferenced(err)) {
+      return res.status(409).json({ error: "This unit is in use, so it can't be deleted." });
+    }
     res.status(500).json({ error: err.message });
   }
 });

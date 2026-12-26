@@ -7,7 +7,10 @@ const {
   ReportError,
 } = require("../modules/stockBalanceReport");
 const { toWorkbook, toPdf } = require("../modules/stockBalanceExport");
-const { marginReport } = require("../modules/marginReport");
+const { sendExport } = require("../modules/reportExport");
+const marginExplorer = require("../modules/marginExplorer");
+const marginExport = require("../modules/marginReportExport");
+const { mainDashboard, DashboardError } = require("../modules/mainDashboard");
 
 /**
  * Excel / PDF download of the Products Stock Report.
@@ -1471,38 +1474,89 @@ router.get(
 /**
  * Cost & Margin.
  *
- * Every sold unit in the window, costed through the five layers the system
- * can attribute directly — ingredients, production labour, baking, delivery
- * and selling — and rolled up by product, outlet and day.
+ * "/margin/lines" is every costed line of a period with what it traces back
+ * to; the screen groups and drills through them itself. "/margin/production"
+ * is one production from its ingredients to its last sale. "/margin/export"
+ * downloads whatever the screen is showing.
  *
- * The response always carries `excludes` and the per-group count of lines
- * that could not be fully costed. A caller must not present these as
- * bottom-line profit: overheads are not in here.
+ * None of it is bottom-line profit: overheads are not in here.
+ */
+function marginFailure(res, err, what) {
+  if (err instanceof marginExplorer.MarginError) {
+    return res.status(400).json({ error: err.message });
+  }
+  console.error(`❌ Failed to ${what}:`, err);
+  res.status(500).json({ error: `Failed to ${what}` });
+}
+
+router.get("/margin/lines", requireTask("can_see_cost_and_margin"), async (req, res) => {
+  try {
+    res.json(await marginExplorer.marginLines(pool, req.query));
+  } catch (err) {
+    marginFailure(res, err, "build the cost and margin report");
+  }
+});
+
+router.get("/margin/production/:id", requireTask("can_see_cost_and_margin"), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const story = Number.isInteger(id) ? await marginExplorer.productionStory(pool, id) : null;
+    if (!story) return res.status(404).json({ error: "This production was not found" });
+    res.json(story);
+  } catch (err) {
+    marginFailure(res, err, "load this production");
+  }
+});
+
+router.get("/margin/export", requireTask("can_see_cost_and_margin"), async (req, res) => {
+  try {
+    const { MarginError, DIMENSIONS, marginLines, productionStory } = marginExplorer;
+    const { group = "product", format = "xlsx", production } = req.query;
+    if (!["xlsx", "pdf"].includes(format)) throw new MarginError("format must be xlsx or pdf");
+    if (group !== "lines" && !Object.hasOwn(DIMENSIONS, group)) throw new MarginError("Unknown breakdown");
+    let filters = {};
+    try {
+      filters = JSON.parse(req.query.filters || "{}") || {};
+    } catch {
+      throw new MarginError("The filters could not be read");
+    }
+    if (Object.keys(filters).some((k) => k !== "reasons" && !Object.hasOwn(DIMENSIONS, k))) {
+      throw new MarginError("Unknown filter");
+    }
+
+    const data = production
+      ? await productionStory(pool, Number(production) || 0)
+      : await marginLines(pool, req.query);
+    if (!data) throw new MarginError("This production was not found");
+    const view = { group, filters };
+    sendExport(res, {
+      format,
+      filename: `cost-and-margin-${group}-${data.batch_code || `${data.from}-to-${data.to}`}.${format}`,
+      body: format === "pdf" ? await marginExport.toPdf(data, view) : await marginExport.toWorkbook(data, view),
+    });
+  } catch (err) {
+    marginFailure(res, err, "export the cost and margin report");
+  }
+});
+
+/**
+ * Everything the main dashboard at /Home shows, in one response.
+ *
+ * Whole-bakery figures on purpose: the task is the gate, so it is not
+ * narrowed to the outlets a user is assigned to.
  */
 router.get(
-  "/margin",
-  requireTask("can_see_cost_and_margin"),
+  "/main-dashboard",
+  requireTask("can_see_main_dashboard"),
   async (req, res) => {
-    const client = await pool.connect();
     try {
-      const { from, to } = req.query;
-      if (!from || !to) {
-        return res.status(400).json({ error: "from and to dates are required" });
-      }
-      const report = await marginReport(client, {
-        from,
-        to,
-        outlet_id: req.query.outlet_id ? Number(req.query.outlet_id) : null,
-        product_id: req.query.product_id ? Number(req.query.product_id) : null,
-        // Line detail is opt-in: a wide window is tens of thousands of rows.
-        detail: String(req.query.detail || "false") === "true",
-      });
-      res.json(report);
+      res.json(await mainDashboard(pool, req.query));
     } catch (err) {
-      console.error("❌ Failed to build the cost and margin report:", err);
-      res.status(500).json({ error: "Failed to build the cost and margin report" });
-    } finally {
-      client.release();
+      if (err instanceof DashboardError) {
+        return res.status(400).json({ error: err.message });
+      }
+      console.error("❌ Failed to build the main dashboard:", err);
+      res.status(500).json({ error: "Failed to load the dashboard" });
     }
   }
 );

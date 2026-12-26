@@ -14,10 +14,11 @@
  *   DELIVERY      the transfer's costs, split across the units it carried
  *   SELLING       the driver's or shopkeeper's day at that outlet
  *
- * Water and general electricity are NOT here — they remain one undistributed
- * pool, so every figure this returns is a margin BEFORE overheads and callers
- * must say so. Oven fuel and oven electricity ARE here: they are measured per
- * bake rather than pooled, so they belong to the product that burned them.
+ * Overheads are NOT here — general electricity, the watchman, the managers.
+ * They are not measured per product, so every figure this returns is a margin
+ * BEFORE overheads and callers must say so. Oven fuel and oven electricity ARE
+ * here: they are measured per bake, so they belong to the product that burned
+ * them.
  *
  * ── Give-outs ────────────────────────────────────────────────────────
  *
@@ -342,8 +343,18 @@ async function sellingPerUnit(client, outletDays) {
  * caller wanting a total adds them, but a caller explaining a thin margin
  * needs the parts.
  */
-async function costOfSoldUnits(client, { from, to, outlet_id, product_id } = {}) {
+async function costOfSoldUnits(client, { from, to, outlet_id, product_id, sale_ids, production_ids } = {}) {
   if (!from || !to) throw new Error("A from and to date are required");
+  // Narrowing to specific sales lets the sales report cost just the page it is
+  // showing, instead of every sale in the window it happens to span.
+  const saleFilter = Array.isArray(sale_ids) && sale_ids.length
+    ? sale_ids.map(Number).filter(Boolean)
+    : null;
+  // An empty list means "these productions, of which there are none", so it
+  // must match nothing rather than fall through to everything.
+  const productionFilter = Array.isArray(production_ids)
+    ? production_ids.map(Number).filter(Boolean)
+    : null;
 
   const { rows: moves } = await client.query(
     `SELECT pl.id, pl.movement_type, pl.movement_date::text AS date,
@@ -367,8 +378,10 @@ async function costOfSoldUnits(client, { from, to, outlet_id, product_id } = {})
         AND pl.quantity > 0
         AND ($3::int IS NULL OR pl.outlet_id = $3)
         AND ($4::int IS NULL OR pl.product_id = $4)
+        AND ($5::int[] IS NULL OR pl.sale_id = ANY($5))
+        AND ($6::int[] IS NULL OR pl.production_id = ANY($6))
       ORDER BY pl.movement_date, pl.id`,
-    [from, to, outlet_id || null, product_id || null]
+    [from, to, outlet_id || null, product_id || null, saleFilter, productionFilter]
   );
 
   if (!moves.length) {
@@ -452,7 +465,8 @@ async function costOfSoldUnits(client, { from, to, outlet_id, product_id } = {})
     gaps: groupGaps(rows),
     // Stated on every response so no caller can present this as a full
     // margin by omission.
-    excludes: "Water and general electricity are not allocated. Oven fuel and oven electricity are included. These are margins before overheads.",
+    excludes:
+      "All overhead costs are not included for now, this includes general electricity, watchman labour, managers labour etc.",
   };
 }
 

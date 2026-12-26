@@ -4,6 +4,7 @@ const pool = require("../db"); // your configured PostgreSQL pool
 const router = express.Router();
 const { requireTask } = require("../middleware/auth");
 const { recordAudit } = require("../modules/auditLog");
+const { whyInUse, isStillReferenced } = require("../modules/inUse");
 
 /**
  * ✅ GET /products (with pagination and optional name search)
@@ -920,6 +921,12 @@ router.delete("/:id", requireTask("can_add_settings"), async (req, res) => {
       return res.status(404).json({ error: "Product not found" });
     }
 
+    const inUse = await whyInUse(client, "product", id, existing.rows[0].name);
+    if (inUse) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: inUse });
+    }
+
     // 2️⃣ Delete all group-related data (quantities → combinations → options → groups)
     const groupIdsResult = await client.query(
       `SELECT id FROM product_item_group WHERE product_id = $1`,
@@ -977,6 +984,9 @@ router.delete("/:id", requireTask("can_add_settings"), async (req, res) => {
     });
   } catch (err) {
     await client.query("ROLLBACK");
+    if (isStillReferenced(err)) {
+      return res.status(409).json({ error: "This product is in use, so it can't be deleted." });
+    }
     console.error("❌ Error deleting product:", err);
     res
       .status(500)

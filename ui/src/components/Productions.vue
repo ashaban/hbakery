@@ -1619,6 +1619,63 @@
               </v-data-table>
             </v-card-text>
           </v-card>
+
+          <!-- Ingredient totals across every product in the batch -->
+          <v-card
+            v-if="batchIngredientTotals.length"
+            class="rounded-lg my-4"
+            variant="outlined"
+          >
+            <v-card-title class="d-flex align-center flex-wrap ga-2">
+              <v-icon color="primary">mdi-sigma</v-icon>
+              Total Ingredients Used (All Products)
+              <v-chip color="primary" size="small" variant="flat">
+                {{ batchIngredientTotals.length }} ingredients
+              </v-chip>
+            </v-card-title>
+            <v-card-text class="pa-0">
+              <v-data-table
+                class="elevation-0"
+                density="comfortable"
+                :headers="batchIngredientHeaders"
+                hide-default-footer
+                item-value="item_id"
+                :items="batchIngredientTotals"
+                :items-per-page="-1"
+              >
+                <template #item.item_name="{ item }">
+                  <span class="font-weight-medium">{{ item.item_name }}</span>
+                </template>
+                <template #item.qty="{ item }">
+                  {{ formatIngredientQty(item.qty) }} {{ item.unit || "" }}
+                </template>
+                <template #item.avg_unit_cost="{ item }">
+                  {{ money(item.avg_unit_cost) }}
+                </template>
+                <template #item.cost="{ item }">
+                  <span class="font-weight-medium text-green-darken-2">
+                    {{ money(item.cost) }}
+                  </span>
+                </template>
+                <template #tfoot>
+                  <tfoot>
+                    <tr class="bg-grey-lighten-4 font-weight-bold">
+                      <td
+                        class="pa-4"
+                        :colspan="batchIngredientHeaders.length - 1"
+                      >
+                        Total
+                      </td>
+                      <td class="pa-4 text-end text-green-darken-2">
+                        {{ money(selectedBatch?.ingredient_cost) }}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </template>
+              </v-data-table>
+            </v-card-text>
+          </v-card>
+
           <v-card
             v-if="selectedBatch?.staff?.length"
             class="rounded-lg mb-4"
@@ -1899,7 +1956,7 @@
                         :label="`Good Quantity (${product.planned_qty} planned)`"
                         type="number"
                         variant="outlined"
-                        @input="updateProductDiscrepancy(product)"
+                        @input="() => { updateProductDiscrepancy(product); quoteBakeFor(product); }"
                       >
                         <template #prepend-inner>
                           <v-icon color="green" size="20"
@@ -1917,7 +1974,7 @@
                         label="Damaged Quantity"
                         type="number"
                         variant="outlined"
-                        @input="updateProductDiscrepancy(product)"
+                        @input="() => { updateProductDiscrepancy(product); quoteBakeFor(product); }"
                       >
                         <template #prepend-inner>
                           <v-icon color="orange" size="20"
@@ -1935,7 +1992,7 @@
                         label="Reject Quantity"
                         type="number"
                         variant="outlined"
-                        @input="updateProductDiscrepancy(product)"
+                        @input="() => { updateProductDiscrepancy(product); quoteBakeFor(product); }"
                       >
                         <template #prepend-inner>
                           <v-icon color="red" size="20"
@@ -1960,6 +2017,10 @@
                         </template>
                       </v-text-field>
                     </v-col>
+                    <OvenPicker
+                      v-model="batchActualForm.products[index]"
+                      @change="quoteBakeFor(product)"
+                    />
                   </v-row>
 
                   <!-- Discrepancy Reasons -->
@@ -2332,49 +2393,15 @@
                         </template>
 
                         <!--
-                          Which jiko bakes this. Defaults to the product's own
-                          oven; changing it re-prices the bake immediately so
-                          the fuel figure is visible before saving.
+                          Which jiko bakes this, and on which racks. Defaults to
+                          the product's own oven; changing it re-prices the bake
+                          immediately so the fuel figure is visible before
+                          saving.
                         -->
-                        <v-col cols="12" md="4">
-                          <v-select
-                            v-model="p.oven_id"
-                            density="compact"
-                            hide-details
-                            item-title="oven_name"
-                            item-value="oven_id"
-                            :items="p.ovenOptions || []"
-                            label="Oven"
-                            :no-data-text="'No oven set for this product'"
-                            prepend-inner-icon="mdi-stove"
-                            variant="outlined"
-                            @update:model-value="() => quoteBakeFor(p)"
-                          />
-                        </v-col>
-
-                        <v-col v-if="p.bake" cols="12">
-                          <v-alert
-                            density="compact"
-                            :type="p.bake.unavailable_reason ? 'warning' : 'info'"
-                            variant="tonal"
-                          >
-                            <template v-if="p.bake.unavailable_reason">
-                              {{ p.bake.unavailable_reason }}
-                              <span v-if="p.bake.litres != null">
-                                — needs {{ p.bake.litres }} litres
-                                ({{ p.bake.loads }} load(s), {{ p.bake.minutes }} min).
-                              </span>
-                            </template>
-                            <template v-else>
-                              {{ p.bake.oven_name }}:
-                              {{ p.bake.loads }} load(s), {{ p.bake.minutes }} min
-                              <template v-if="p.bake.litres != null">
-                                — {{ p.bake.litres }} litres of {{ p.bake.fuel_name }}
-                              </template>
-                              · <strong>{{ money(p.bake.cost) }}</strong>
-                            </template>
-                          </v-alert>
-                        </v-col>
+                        <OvenPicker
+                          v-model="form.products[index]"
+                          @change="quoteBakeFor(p)"
+                        />
 
                         <v-card-text v-if="actualAdded" class="pa-4">
                           <div class="d-flex align-center mb-3">
@@ -3694,8 +3721,10 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import moment from "moment";
 import { toDisplay, toISO } from "@/utils/date.js";
+import { staffOfType } from "@/utils/staffTypes.js";
 import DateTimeField from "@/components/shared/DateTimeField.vue";
 import DateField from "@/components/shared/DateField.vue";
+import OvenPicker from "@/components/OvenPicker.vue";
 
 const itemsPerPage = ref(10);
 const loading = ref(false);
@@ -3948,6 +3977,53 @@ const batchHeaders = [
     width: "100px",
   },
 ];
+
+const batchIngredientHeaders = [
+  { title: "Ingredient", key: "item_name", sortable: true },
+  { title: "Used In (products)", key: "product_count", sortable: true, align: "center" },
+  { title: "Total Quantity", key: "qty", sortable: true, align: "end" },
+  { title: "Avg Unit Price", key: "avg_unit_cost", sortable: true, align: "end" },
+  { title: "Total Cost", key: "cost", sortable: true, align: "end" },
+];
+
+/**
+ * Each ingredient's quantity and actual cost summed over the whole batch.
+ * Cancelled products are skipped: their ingredients went back to stock, but
+ * their ingredient rows remain and would otherwise inflate the quantities.
+ */
+const batchIngredientTotals = computed(() => {
+  const totals = new Map();
+  for (const product of selectedBatch.value?.products || []) {
+    if (product.cancelled_at) continue;
+    for (const ing of product.ingredients || []) {
+      if (!totals.has(ing.item_id)) {
+        totals.set(ing.item_id, {
+          item_id: ing.item_id,
+          item_name: ing.item_name,
+          unit: ing.unit,
+          qty: 0,
+          cost: 0,
+          products: new Set(),
+        });
+      }
+      const total = totals.get(ing.item_id);
+      total.qty += Number(ing.qty_required) || 0;
+      total.cost += Number(ing.cost) || 0;
+      total.products.add(product.production_id);
+    }
+  }
+  return [...totals.values()]
+    .map(({ products, ...total }) => ({
+      ...total,
+      product_count: products.size,
+      avg_unit_cost: total.qty > 0 ? total.cost / total.qty : null,
+    }))
+    .sort((a, b) => b.cost - a.cost);
+});
+
+function formatIngredientQty (value) {
+  return Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
+}
 
 const batchProductHeaders = [
   { title: "Product", key: "product_name", sortable: true },
@@ -4249,10 +4325,18 @@ const addBatchActualProduction = async (batch) => {
             alreadyProduced &&
             parseFloat(product.good_qty) !== parseFloat(product.planned_qty),
           discrepancies: product.discrepancies || [],
+          oven_id: product.oven_id || null,
+          units_per_load: product.bake_units_per_load || null,
+          ovenOptions: [],
+          bake: null,
         };
       });
 
     batchActualDialog.value = true;
+    // Which racks went in is often only known now, so it can be changed here.
+    await Promise.all(
+      batchActualForm.products.map((product) => loadOvensForRow(product, true)),
+    );
   } catch (err) {
     console.error("Failed to load batch for actual production:", err);
   }
@@ -4374,6 +4458,8 @@ const saveBatchActualProduction = async () => {
         damaged_qty: Number(product.damaged_qty) || 0,
         reject_qty: Number(product.reject_qty) || 0,
         actual_qty: Number(product.actual_qty) || 0,
+        oven_id: product.oven_id || null,
+        units_per_load: product.units_per_load || null,
         discrepancies: (product.discrepancies || []).filter(
           (disc) => disc.reason_id,
         ),
@@ -4484,18 +4570,24 @@ const availableStaff = computed(() => {
   const selectedIds = form.staff
     .map((s) => (typeof s.staff_id === "object" ? s.staff_id?.id : s.staff_id))
     .filter(Boolean);
-  return staffList.value.filter((s) => !selectedIds.includes(s.id));
+  return staffOfType(staffList.value, "production").filter(
+    (s) => !selectedIds.includes(s.id),
+  );
 });
 
 // Per-row version of availableStaff: excludes staff picked in *other* rows,
 // but keeps this row's own current selection visible so an already-chosen
-// name doesn't disappear from its own dropdown.
+// name doesn't disappear from its own dropdown, even if that person is not
+// (or is no longer) production staff.
 function getAvailableStaffForRow(currentItem) {
   const selectedIdsElsewhere = form.staff
     .filter((s) => s !== currentItem)
     .map((s) => (typeof s.staff_id === "object" ? s.staff_id?.id : s.staff_id))
     .filter(Boolean);
-  return staffList.value.filter((s) => !selectedIdsElsewhere.includes(s.id));
+  const own = currentItem.staff_id?.id ?? currentItem.staff_id;
+  return staffOfType(staffList.value, "production", [own]).filter(
+    (s) => !selectedIdsElsewhere.includes(s.id),
+  );
 }
 
 const hasDuplicateStaff = computed(() => {
@@ -4656,6 +4748,7 @@ function createEmptyProduct() {
     produced_at: null,
     // Baking: the oven chosen for this row and the live price of that bake.
     oven_id: null,
+    units_per_load: null,
     ovenOptions: [],
     bake: null,
   };
@@ -4713,8 +4806,10 @@ function removeProductRow(index) {
  */
 async function loadOvensForRow (p, keepChoice = false) {
   const chosen = keepChoice ? p.oven_id : null;
+  const chosenLoad = keepChoice ? Number(p.units_per_load) : null;
   p.ovenOptions = [];
   p.oven_id = null;
+  p.units_per_load = null;
   p.bake = null;
   if (!p.product_id) return;
   try {
@@ -4722,10 +4817,14 @@ async function loadOvensForRow (p, keepChoice = false) {
     const list = (await res.json()).data || [];
     p.ovenOptions = list;
     // On an edit the production already names an oven; only a new row falls
-    // back to the product's default.
-    p.oven_id = (chosen && list.some((o) => o.oven_id === chosen))
-      ? chosen
-      : (list.find((o) => o.is_default) || list[0])?.oven_id || null;
+    // back to the product's default, which the list starts with.
+    const sameOven = list.filter((o) => o.oven_id === chosen);
+    const pick =
+      sameOven.find((o) => Number(o.units_per_load) === chosenLoad) ||
+      sameOven[0] ||
+      list[0];
+    p.oven_id = pick?.oven_id || null;
+    p.units_per_load = pick ? Number(pick.units_per_load) : null;
   } catch {
     p.ovenOptions = [];
   }
@@ -4744,7 +4843,10 @@ async function quoteBakeFor (p) {
   if (!p.product_id || !qty) { p.bake = null; return; }
   try {
     const params = new URLSearchParams({ product_id: p.product_id, quantity: qty });
-    if (p.oven_id) params.append("oven_id", p.oven_id);
+    if (p.oven_id) {
+      params.append("oven_id", p.oven_id);
+      params.append("units_per_load", p.units_per_load);
+    }
     const res = await fetch(`/ovens/quote?${params}`);
     p.bake = (await res.json()).data || null;
   } catch {
@@ -4752,7 +4854,7 @@ async function quoteBakeFor (p) {
   }
 }
 
-async function onProductChange(p) {
+async function onProductChange(p, keepOven = false) {
   const existingP = editingProducts.value.find((edit) => {
     return edit.product_id === p.product_id;
   });
@@ -4764,7 +4866,7 @@ async function onProductChange(p) {
     updateIngredientBalances();
     return;
   }
-  await loadOvensForRow(p);
+  await loadOvensForRow(p, keepOven);
   p.recipeItems = [];
   p.productGroups = [];
   p.group_choices = {};
@@ -5215,6 +5317,7 @@ const editBatch = async (id) => {
 
         p.computed_qty_product = Number(prod.qty_product || 0) || 0;
         p.oven_id = prod.oven_id || null;
+        p.units_per_load = prod.bake_units_per_load || null;
         form.products.push(p);
       });
 
@@ -5259,7 +5362,8 @@ const editBatch = async (id) => {
 
       if (!p || !p.product_id) continue;
 
-      await onProductChange(p);
+      // The production already says which oven and load it used.
+      await onProductChange(p, true);
 
       // Group choices
       const groupChoices = prod.group_choices || [];
@@ -5333,6 +5437,7 @@ async function saveProduction() {
         production_id: p.production_id || null,
         product_id: p.product_id,
         oven_id: p.oven_id || null,
+        units_per_load: p.units_per_load || null,
         mode: p.mode,
         qty_product: p.computed_qty_product,
         good_qty: p.good_qty || 0,

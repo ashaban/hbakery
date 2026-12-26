@@ -81,7 +81,7 @@ router.get("/products/:id", requireTask("can_see_production"), async (req, res) 
               po.units_per_load, po.is_default
          FROM product_oven po JOIN oven o ON o.id = po.oven_id
         WHERE po.product_id = $1
-        ORDER BY po.is_default DESC, o.name`,
+        ORDER BY po.is_default DESC, o.name, po.units_per_load DESC`,
       [req.params.id]
     );
     res.json({ data: rows });
@@ -98,6 +98,20 @@ router.put("/products/:id", requireTask("can_manage_ovens"), async (req, res) =>
     // More than one default would make "which oven does this use" ambiguous
     // at exactly the moment the production form needs an answer.
     if (defaults > 1) throw bad("Only one oven can be the default");
+
+    // The same oven may be listed once per rack size. The baking time is the
+    // oven's, so it cannot differ between them.
+    const seen = new Map();
+    for (const o of list) {
+      const loads = seen.get(Number(o.oven_id)) || new Map();
+      if (loads.has(Number(o.units_per_load))) {
+        throw bad("The same oven is listed twice with the same units per load");
+      }
+      if ([...loads.values()].some((minutes) => minutes !== Number(o.bake_minutes))) {
+        throw bad("The baking time must be the same for every load size in one oven");
+      }
+      seen.set(Number(o.oven_id), loads.set(Number(o.units_per_load), Number(o.bake_minutes)));
+    }
 
     await client.query("BEGIN");
     await client.query(`DELETE FROM product_oven WHERE product_id = $1`, [req.params.id]);
@@ -231,6 +245,7 @@ router.get("/quote", requireTask("can_see_production"), async (req, res) => {
       data: await quoteBake(pool, {
         product_id: Number(req.query.product_id) || null,
         oven_id: Number(req.query.oven_id) || null,
+        units_per_load: Number(req.query.units_per_load) || null,
         quantity: Number(req.query.quantity) || 0,
       }),
     });

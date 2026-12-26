@@ -202,4 +202,46 @@ async function marginReport(client, filters = {}) {
   };
 }
 
-module.exports = { marginReport };
+/**
+ * Cost and margin for a specific set of sales.
+ *
+ * Used by the Sales Report, so a sale's margin there is the same number the
+ * Cost & Margin report would give it — the whole reason the engine has one
+ * entry point.
+ *
+ * Returns a Map keyed by sale_id. A sale is only given a margin when every
+ * line in it is fully costed: a sale of ten products where one cannot be
+ * costed has no honest margin, only a partial one that reads as better than
+ * it is.
+ */
+async function costBySale(client, saleIds) {
+  const ids = [...new Set((saleIds || []).map(Number))].filter(Boolean);
+  const out = new Map();
+  if (!ids.length) return out;
+
+  // The engine works in date windows, so take the narrowest one that covers
+  // these sales rather than whatever range the caller was browsing.
+  const { rows: span } = await client.query(
+    `SELECT MIN(movement_date)::text AS from, MAX(movement_date)::text AS to
+       FROM product_ledger
+      WHERE sale_id = ANY($1::int[]) AND movement_type = 'SALE'`,
+    [ids]
+  );
+  if (!span[0]?.from) return out;
+
+  const { rows } = await costOfSoldUnits(client, {
+    from: span[0].from,
+    to: span[0].to,
+    sale_ids: ids,
+  });
+
+  for (const r of rows) {
+    if (!r.sale_id) continue;
+    if (!out.has(r.sale_id)) out.set(r.sale_id, blankGroup(r.sale_id, String(r.sale_id)));
+    accumulate(out.get(r.sale_id), r);
+  }
+  for (const [, g] of out) finalise(g);
+  return out;
+}
+
+module.exports = { marginReport, costBySale };

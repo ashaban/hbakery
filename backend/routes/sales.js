@@ -2,6 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const pool = require("../db");
+const { costBySale } = require("../modules/marginReport");
 const salesController = require("../modules/salesDashboard");
 const salesExport = require("../modules/salesReportExport");
 const { sendExport } = require("../modules/reportExport");
@@ -159,7 +160,23 @@ router.get(
         offset: null,
       });
 
-      const report = { rows, filters: req.query };
+      // The download carries costing only for someone allowed to see it, and
+      // only when asked for — costing every sale in a wide filter is real work,
+      // so it is not done for a reader who did not want the columns.
+      const costing =
+        !!req.user?.tasks?.includes("can_see_cost_and_margin") &&
+        String(req.query.costing || "false") === "true";
+
+      if (costing) {
+        const costs = await costBySale(pool, rows.map((r) => r.id));
+        for (const row of rows) {
+          const g = costs.get(row.id);
+          row.cost = g ? g.cost : null;
+          row.margin = g && g.complete_lines === g.total_lines ? g.margin : null;
+        }
+      }
+
+      const report = { rows, filters: req.query, costing };
       const body =
         format === "pdf"
           ? await salesExport.toPdf(report)
