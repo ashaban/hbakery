@@ -98,7 +98,7 @@ export function earnersMap({ groups }) {
     legend: legend({ left: 0, top: 0 }),
     tooltip: tooltip({
       formatter: ({ data: { g } }) =>
-        `<b>${esc(g.name)}</b><br>Sales TSh ${full(g.revenue)}<br>${full(g.units)} units<br>Kept: ${say(g.kept, g.kept.share, percent)} of sales`,
+        `<b>${esc(g.name)}</b><br>Sales TSh ${full(g.revenue)}<br>${full(g.units)} units<br>Margin: ${say(g.kept, g.kept.share, percent)} of sales`,
     }),
     xAxis: { ...yAxis(), name: "Sales", nameLocation: "middle", nameGap: 30, nameTextStyle: { color: INK, fontFamily: FONT }, axisLine: { show: false }, axisTick: { show: false } },
     yAxis: { ...yAxis(), scale: true, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { ...yAxis().axisLabel, formatter: (v) => `${v}%` } },

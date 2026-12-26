@@ -55,14 +55,14 @@
           <section class="panel">
             <header>
               <h2>What it made</h2>
-              <p>Tap a product to follow it through this page. What is kept is after bread given out.</p>
+              <p>Tap a product to follow it through this page. Margin is after bread given out.</p>
             </header>
             <div class="scroller">
               <table>
                 <thead>
                   <tr>
                     <th>Product</th><th>Baked</th><th>Sold</th><th>Given out</th><th>In stock</th>
-                    <th>Known cost each</th><th>Sold at</th><th>Kept, of sales</th>
+                    <th>Known cost each</th><th>Sold at</th><th>Margin, of sales</th>
                   </tr>
                 </thead>
                 <tbody>

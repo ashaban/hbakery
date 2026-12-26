@@ -158,7 +158,7 @@
                     <span v-for="(l, i) in LAYERS" :key="l.key"><i :style="{ background: PALETTE[i] }" />{{ l.label }}</span>
                     <span><i :style="{ background: LEFT }" />Margin</span>
                     <span><i class="hatch" />Left, costs missing</span>
-                    <span>Kept is after the cost of any bread given out.</span>
+                    <span>Margin is after the cost of any bread given out.</span>
                   </p>
                 </template>
 
@@ -209,7 +209,7 @@ const COLUMNS = [
   { key: "units", label: "Units" },
   { key: "revenue", label: "Sales" },
   { key: "cost", label: "Known cost" },
-  { key: "kept", label: "Kept" },
+  { key: "kept", label: "Margin" },
   { key: "unit", label: "Per unit" },
 ];
 const STALE_DAYS = 3;
@@ -490,7 +490,7 @@ const dayRows = computed(() => {
 });
 const chartNote = computed(() => ({
   flow: `Sales by ${dimension(by.value).label.toLowerCase()} on the left, and the costs that took them on the right. Tap a name to drill in.`,
-  map: "Further right sells more. Higher keeps more of each shilling. A bigger circle is more units. Tap one to drill in.",
+  map: "Further right sells more. Higher has a bigger margin. A bigger circle is more units. Tap one to drill in.",
   days: "Each column is that day's sales, split into what it cost and what was left. Tap one to drill in.",
 }[view.value]));
 const chartOption = computed(() => {
@@ -518,11 +518,11 @@ const insights = computed(() => {
     if (products.length > 1) {
       const best = products[0];
       const worst = products[products.length - 1];
-      const keeps = (g) => (g.kept.value < 0
+      const marginText = (g) => (g.kept.value < 0
         ? `Loses ${money(-g.kept.unit)}${g.kept.kind === "most" ? " or more" : ""} on each one, counting bread given out.`
-        : `${g.kept.kind === "most" ? "At most " : ""}${percent(g.kept.share)} of its sales kept, ${money(g.kept.unit)} on each one.`);
-      list.push({ icon: "mdi-trophy-outline", tone: "good", title: `${best.name} keeps the most`, text: keeps(best), go: () => drill("product", best.key) });
-      list.push({ icon: "mdi-arrow-down-bold-circle-outline", tone: "bad", title: worst.kept.value < 0 ? `${worst.name} loses money` : `${worst.name} keeps the least`, text: keeps(worst), go: () => drill("product", worst.key) });
+        : `Margin is ${g.kept.kind === "most" ? "at most " : ""}${percent(g.kept.share)} of its sales, ${money(g.kept.unit)} on each one.`);
+      list.push({ icon: "mdi-trophy-outline", tone: "good", title: `${best.name} has the best margin`, text: marginText(best), go: () => drill("product", best.key) });
+      list.push({ icon: "mdi-arrow-down-bold-circle-outline", tone: "bad", title: worst.kept.value < 0 ? `${worst.name} loses money` : `${worst.name} has the lowest margin`, text: marginText(worst), go: () => drill("product", worst.key) });
     }
   }
 

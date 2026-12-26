@@ -463,7 +463,7 @@
   .g-row:not(.g-head) > .units::before { content: "Units"; }
   .g-row:not(.g-head) > .revenue::before { content: "Sales"; }
   .g-row:not(.g-head) > .cost::before { content: "Known cost"; }
-  .g-row:not(.g-head) > .kept::before { content: "Kept"; }
+  .g-row:not(.g-head) > .kept::before { content: "Margin"; }
   .g-row:not(.g-head) > .unit::before { content: "Per unit"; }
 
   .g-row:not(.g-head) > span::before {
