@@ -40,6 +40,12 @@ const USAGE_DAYS = 30;
 const LOW_STOCK_DAYS = 7;
 const CRITICAL_STOCK_DAYS = 3;
 const OLD_DEBT_DAYS = 14;
+// The forecast learns from this many days up to the newest sale.
+const FORECAST_DAYS = 56;
+// How far either side of a sale to look for the price a product usually had.
+const USUAL_PRICE_DAYS = 7;
+// How far back the calendar of missing records goes.
+const RECORD_DAYS = 730;
 
 const num = (v) => Number(v) || 0;
 const plural = (n, word) => `${n} ${word}${Number(n) === 1 ? "" : "s"}`;
@@ -108,6 +114,74 @@ const MISSING_BILLS = `
                       WHERE e.type_id = t.id AND e.end_date >= m
                         AND e.start_date < m + INTERVAL '1 month')
    ORDER BY m, t.name`;
+
+/**
+ * Good bread sold for less than its usual price at the time.
+ *
+ * Past list prices are not kept, and today's list price would make every sale
+ * before a price rise look like a discount. So the usual price is the one most
+ * sale lines had in the days up to the sale, or in the days after it, whichever
+ * is lower: around a price change neither the old nor the new price is flagged.
+ */
+const BELOW_USUAL = `
+  WITH line AS (
+    SELECT s.sale_date AS day, s.outlet_id, si.product_id,
+           si.quantity AS qty, si.unit_price AS price
+      FROM sale s JOIN sale_item si ON si.sale_id = s.id
+     WHERE s.status = 'POSTED' AND si.quality = 'GOOD'
+       AND s.sale_date BETWEEN $1::date - ${USUAL_PRICE_DAYS} AND $2::date + ${USUAL_PRICE_DAYS}
+  ), usual AS (
+    SELECT k.product_id, k.day, LEAST(
+             (SELECT MODE() WITHIN GROUP (ORDER BY price DESC) FROM line l
+               WHERE l.product_id = k.product_id AND l.day BETWEEN k.day - ${USUAL_PRICE_DAYS} AND k.day),
+             (SELECT MODE() WITHIN GROUP (ORDER BY price DESC) FROM line l
+               WHERE l.product_id = k.product_id AND l.day BETWEEN k.day AND k.day + ${USUAL_PRICE_DAYS})
+           ) AS price
+      FROM (SELECT DISTINCT product_id, day FROM line WHERE day BETWEEN $1::date AND $2::date) k
+  )
+  SELECT (l.day - $1::date) AS d, l.outlet_id, l.product_id, l.qty, l.price, u.price AS usual
+    FROM line l JOIN usual u USING (product_id, day)
+   WHERE l.price < u.price
+   ORDER BY (u.price - l.price) * l.qty DESC`;
+
+/**
+ * Every day with something recorded: how many sales and how many products
+ * baked, and which cars and shops were sent bread but have no sale that day or
+ * the next.
+ */
+const RECORDS = `
+  WITH sold AS (
+    SELECT sale_date AS day, COUNT(*)::int AS n FROM sale WHERE status = 'POSTED' GROUP BY 1
+  ), baked AS (
+    SELECT produced_at::date AS day, COUNT(*)::int AS n FROM product_production
+     WHERE cancelled_at IS NULL AND produced_at IS NOT NULL GROUP BY 1
+  ), unsold AS (
+    SELECT t.transfer_date::date AS day, ARRAY_AGG(DISTINCT o.name::text ORDER BY o.name::text) AS names
+      FROM stock_transfer t JOIN outlet o ON o.id = t.to_outlet_id
+     WHERE o.type IN ('CAR', 'SHOP')
+       AND NOT EXISTS (SELECT 1 FROM sale s
+                        WHERE s.status = 'POSTED' AND s.outlet_id = o.id
+                          AND s.sale_date BETWEEN t.transfer_date::date AND t.transfer_date::date + 1)
+     GROUP BY 1
+  )
+  SELECT TO_CHAR(day, 'YYYY-MM-DD') AS day, COALESCE(sold.n, 0) AS sales,
+         COALESCE(baked.n, 0) AS baked, COALESCE(unsold.names, '{}') AS unsold
+    FROM sold FULL JOIN baked USING (day) FULL JOIN unsold USING (day)
+   WHERE day <= CURRENT_DATE AND day > CURRENT_DATE - ${RECORD_DAYS}
+   ORDER BY day`;
+
+/** The weeks up to the newest sale, whatever period is on screen. */
+const RECENT_SALES = `
+  WITH newest AS (
+    SELECT MAX(sale_date) AS day FROM sale WHERE status = 'POSTED' AND sale_date <= CURRENT_DATE
+  )
+  SELECT (newest.day - s.sale_date) AS ago, TO_CHAR(newest.day, 'YYYY-MM-DD') AS newest,
+         s.outlet_id, si.product_id, SUM(si.quantity) AS qty, SUM(si.quantity * si.unit_price) AS amount
+    FROM newest
+    JOIN sale s ON s.sale_date > newest.day - ${FORECAST_DAYS + 1} AND s.sale_date <= newest.day
+    JOIN sale_item si ON si.sale_id = s.id
+   WHERE s.status = 'POSTED'
+   GROUP BY 1, 2, 3, 4`;
 
 const PRODUCED = `
   SELECT pp.produced_at::date AS day, pp.product_id,
@@ -335,8 +409,8 @@ async function mainDashboard(db, { from, to } = {}) {
   const [
     products, outlets, costTypes, sales, collected, credit, expenses, produced,
     reasons, giveOuts, ingredients, stock, debtors, oldDebt, owed, unexplained,
-    negative, overdue, quietOutlets, planned, deliveries, shifts, latest, previous, costed,
-    missingBills,
+    negative, overdue, quietOutlets, planned, shifts, latest, previous, costed,
+    missingBills, belowUsual, records, recentSales,
   ] = await Promise.all([
     all(`SELECT id, name, unit, price FROM product ORDER BY name`),
     all(`SELECT id, name, type, is_active FROM outlet ORDER BY name`),
@@ -442,15 +516,6 @@ async function mainDashboard(db, { from, to } = {}) {
           AND pp.planned_at >= NOW() - INTERVAL '1 day'
         GROUP BY b.id ORDER BY MIN(pp.planned_at) LIMIT 5`),
     all(
-      `SELECT c.name AS customer, TO_CHAR(d.delivery_date, 'YYYY-MM-DD') AS at,
-              COALESCE((SELECT SUM(quantity) FROM customer_order_delivery_item
-                         WHERE delivery_id = d.id), 0) AS units
-         FROM customer_order_delivery d
-         JOIN customer_order o ON o.id = d.order_id
-         JOIN customer c ON c.id = o.customer_id
-        WHERE d.delivered_at IS NULL AND o.cancelled_at IS NULL
-        ORDER BY d.delivery_date LIMIT 5`),
-    all(
       `SELECT w.name, TO_CHAR(w.start_time, 'HH24:MI') AS starts, TO_CHAR(w.end_time, 'HH24:MI') AS ends,
               (SELECT COUNT(*)::int FROM work_shift_member WHERE shift_id = w.id) AS people
          FROM work_shift w
@@ -458,12 +523,13 @@ async function mainDashboard(db, { from, to } = {}) {
         ORDER BY w.start_time`),
     one(
       `SELECT TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD') AS today,
-              (SELECT TO_CHAR(MAX(sale_date), 'YYYY-MM-DD') FROM sale WHERE status = 'POSTED') AS sale,
-              (SELECT COUNT(*)::int FROM customer_order
-                WHERE status IN ('PENDING', 'PARTIALLY_SCHEDULED')) AS open_orders`),
+              (SELECT TO_CHAR(MAX(sale_date), 'YYYY-MM-DD') FROM sale WHERE status = 'POSTED') AS sale`),
     previousPeriod(db, isoDay(start - length * DAY_MS), isoDay(start - DAY_MS)),
     costing(db, from, to),
     all(MISSING_BILLS, range),
+    all(BELOW_USUAL, range),
+    all(RECORDS),
+    all(RECENT_SALES),
   ]);
 
   return {
@@ -481,6 +547,16 @@ async function mainDashboard(db, { from, to } = {}) {
     // [day, type, amount, how much of it is a share of a longer cost]
     expenses: expenses.map((r) => [r.d, r.type_id, round(r.amount), round(r.shared)]),
     missing_bills: missingBills,
+    // [day, outlet, product, qty, price sold at, usual price], biggest first
+    below_usual: belowUsual.map((r) => [
+      r.d, r.outlet_id, r.product_id, num(r.qty), num(r.price), num(r.usual),
+    ]),
+    records: records.map((r) => [r.day, r.sales, r.baked, r.unsold]),
+    recent: {
+      newest: recentSales[0]?.newest || null,
+      // [days before the newest, outlet, product, qty, amount]
+      sales: recentSales.map((r) => [r.ago, r.outlet_id, r.product_id, num(r.qty), round(r.amount)]),
+    },
     production: produced.map((r) => [
       r.d, r.product_id, num(r.planned), num(r.good), num(r.damaged), num(r.reject), round(r.ingredients),
     ]),
@@ -493,9 +569,10 @@ async function mainDashboard(db, { from, to } = {}) {
     debtors: debtors.map((r) => ({ ...r, balance: round(r.balance) })),
     loans_out: round(owed.loans),
     payables: round(owed.payables),
-    open_orders: latest.open_orders,
     planned: planned.map((r) => ({ ...r, units: num(r.units) })),
-    deliveries: deliveries.map((r) => ({ ...r, units: num(r.units) })),
+    // Customer orders are off the dashboard. A browser still showing its saved
+    // copy of the older screen reads this list, so it stays, empty.
+    deliveries: [],
     shifts,
     attention: buildAttention({ ingredients, overdue, quietOutlets, oldDebt, unexplained, negative }),
   };

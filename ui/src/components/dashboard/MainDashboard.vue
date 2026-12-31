@@ -274,6 +274,26 @@
           </p>
         </section>
 
+        <!-- Days still to be typed in -->
+        <section class="panel rise span-5">
+          <header>
+            <h2>Days with missing records</h2>
+            <p>Tap a day to see what is missing</p>
+          </header>
+          <RecordsCalendar :anchor="anchor" :records="data.records" :today="data.today" />
+        </section>
+
+        <section class="panel rise span-7">
+          <header>
+            <h2>Sales forecast</h2>
+            <p>{{ forecastFor }}, from the last eight weeks whatever dates you choose</p>
+            <div class="switch" role="group">
+              <button v-for="n in [7, 14]" :key="n" :aria-pressed="forecastDays === n" type="button" @click="forecastDays = n">{{ n }} days</button>
+            </div>
+          </header>
+          <SalesForecast :forecast="forecast" :product="picked.product" :products="products" :who="forecastFor" />
+        </section>
+
         <template v-if="costingView">
           <!-- Overheads off the margin -->
           <section class="panel rise span-5">
@@ -420,6 +440,32 @@
             @click="(e) => e.data.id && toggle(shareBy, e.data.id)"
           />
           <p v-else class="empty">No sales {{ rangeText }}.</p>
+        </section>
+
+        <section v-if="costingView" class="panel rise span-12">
+          <header>
+            <h2>Sold below the usual price</h2>
+            <p>Against the price most sales of that bread had in the same week, {{ rangeText }}</p>
+            <div v-if="belowUsual.lines.length" class="switch" role="group">
+              <button :aria-pressed="belowBy === 'outlet'" type="button" @click="belowBy = 'outlet'">Outlet</button>
+              <button :aria-pressed="belowBy === 'product'" type="button" @click="belowBy = 'product'">Product</button>
+            </div>
+          </header>
+          <template v-if="belowUsual.lines.length">
+            <BelowUsual
+              :below="belowUsual"
+              :by="belowBy"
+              :outlet="picked.outlet"
+              :outlets="outlets"
+              :product="picked.product"
+              :products="products"
+              @pick="toggle"
+            />
+            <p class="foot">
+              Damaged and rejected bread is not counted. The margin already uses the real selling price, so do not take this off again.
+            </p>
+          </template>
+          <p v-else class="empty">No good bread was sold below its usual price {{ rangeText }}.</p>
         </section>
 
         <!-- Products -->
@@ -618,17 +664,12 @@
               <span><v-icon icon="mdi-stove" size="18" /> {{ dayLabel(b.at.slice(0, 10)) }} {{ b.at.slice(11) }}, {{ b.products }} products</span>
               <b>{{ full(b.units) }} units</b>
             </li>
-            <li v-for="d in data.deliveries" :key="d.customer + d.at">
-              <span><v-icon icon="mdi-truck-delivery-outline" size="18" /> {{ d.customer }}, {{ dayLabel(d.at) }}</span>
-              <b>{{ full(d.units) }} units</b>
-            </li>
-            <li v-if="!data.shifts.length && !data.planned.length && !data.deliveries.length" class="empty">
-              No shifts, batches or deliveries scheduled.
+            <li v-if="!data.shifts.length && !data.planned.length" class="empty">
+              No shifts or batches scheduled.
             </li>
           </ul>
           <h3>Other balances</h3>
           <ul class="lines">
-            <li><span>Customer orders to schedule</span><b>{{ data.open_orders }}</b></li>
             <li><span>Loans to be paid back</span><b>TSh {{ full(data.loans_out) }}</b></li>
             <li><span>Money the bakery owes</span><b>TSh {{ full(data.payables) }}</b></li>
           </ul>
@@ -648,9 +689,12 @@ import { CanvasRenderer } from "echarts/renderers";
 import { BarChart, LineChart, PieChart, RadarChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, RadarComponent, TooltipComponent } from "echarts/components";
 import DateField from "@/components/shared/DateField.vue";
+import BelowUsual from "./BelowUsual.vue";
 import CountUp from "./CountUp.vue";
 import IngredientSack from "./IngredientSack.vue";
 import RaceBars from "./RaceBars.vue";
+import RecordsCalendar from "./RecordsCalendar.vue";
+import SalesForecast from "./SalesForecast.vue";
 import {
   bakedAndSold, costTreemap, layerColumns, moneyLines, PALETTE, productAreas, shareDonut,
   unitCostBars, weekdayRadar,
@@ -658,6 +702,7 @@ import {
 import {
   compact, COST_LAYERS, dayLabel, full, reducedMotion, shiftDay, sumKnown, useDashboard, VIEWS,
 } from "./dashboard";
+import { forecastSales } from "./forecast";
 
 use([
   CanvasRenderer, BarChart, LineChart, PieChart, RadarChart, ScatterChart, TreemapChart,
@@ -685,7 +730,7 @@ const error = ref("");
 const {
   picked, products, outlets, series, totals, before, patchyBefore, unitsSold,
   productRows, outletRows, moneySteps, baking, weekdays, bakedSold, bakeryDays, leaders,
-  runningCosts: running, costs, productCosts, outletCosts, unitCosts, layerDays, gaps,
+  runningCosts: running, belowUsual, costs, productCosts, outletCosts, unitCosts, layerDays, gaps,
 } = useDashboard(data);
 
 // ── Period ───────────────────────────────────────────────────────────
@@ -1079,6 +1124,17 @@ const layersOption = computed(() => layerColumns({
 }));
 const unitOption = computed(() =>
   unitCostBars({ rows: unitCosts.value, layers: COST_LAYERS, live: playing.value }),
+);
+
+const belowBy = ref("outlet");
+
+const forecastDays = ref(7);
+const forecast = computed(() => forecastSales({
+  recent: data.value.recent, today: data.value.today,
+  outlet: picked.outlet, product: picked.product, days: forecastDays.value,
+}));
+const forecastFor = computed(() =>
+  [products.value.get(picked.product)?.name, outlets.value.get(picked.outlet)?.name].filter(Boolean).join(" at ") || "Whole bakery",
 );
 
 const pairsOption = computed(() => bakedAndSold({ rows: bakedSold.value, live: playing.value }));

@@ -91,6 +91,54 @@ export function moneyLines({ labels, sales, collected, costs, shown, live }) {
   };
 }
 
+/**
+ * Recorded sales, then the forecast. One colour, because it is one measure:
+ * dashes and the shaded range say which part has not happened yet.
+ */
+export function forecastLines({ labels, past, coming }) {
+  const blank = past.map(() => null);
+  const ends = past.length - 1;
+  // Starts the forecast at the last recorded day so the line is not broken.
+  const joined = (values) => [...blank.slice(0, ends), past[ends], ...values];
+  const dash = { width: 2, type: [6, 5] };
+  const shared = { type: "line", symbol: "circle", symbolSize: 8, showSymbol: false, color: PALETTE[0], itemStyle: { borderColor: "#fff", borderWidth: 2 } };
+  const edge = { type: "line", stack: "range", symbol: "none", silent: true, lineStyle: { opacity: 0 } };
+  return {
+    ...base(),
+    grid,
+    legend: legend({
+      left: 0, top: 0, itemGap: 12,
+      data: [
+        { name: "Recorded" },
+        { name: "Forecast", icon: "path://M0,4h4v2h-4zM6,4h4v2h-4z", itemStyle: { borderWidth: 0 } },
+        { name: "Likely range", icon: "roundRect" },
+      ],
+    }),
+    tooltip: tooltip({
+      trigger: "axis",
+      axisPointer: { lineStyle: { color: "#c9a78f" } },
+      formatter: ([{ dataIndex: i, axisValue }]) => {
+        const c = coming[i - past.length];
+        const body = c
+          ? `${line(PALETTE[0], "Forecast", full(c.value))}Likely ${full(c.low)} to ${full(c.high)}`
+          : past[i] === null ? "<br>No sales entered" : line(PALETTE[0], "Recorded", full(past[i]));
+        return `${esc(axisValue)}${body}`;
+      },
+    }),
+    xAxis: xAxis(labels, { boundaryGap: false, axisLabel: { color: SOFT, fontSize: 12, hideOverlap: true, formatter: (v) => v.split(" ").slice(1).join(" ") } }),
+    yAxis: yAxis(),
+    series: [
+      { ...edge, name: "low", data: joined(coming.map((c) => c.low)) },
+      {
+        ...edge, name: "Likely range", color: "#f3cfae", areaStyle: { color: PALETTE[0], opacity: 0.16 },
+        data: [...blank.slice(0, ends), past[ends] === null ? null : 0, ...coming.map((c) => c.high - c.low)],
+      },
+      { ...shared, name: "Recorded", lineStyle: { width: 2 }, data: past },
+      { ...shared, name: "Forecast", lineStyle: dash, data: joined(coming.map((c) => c.value)) },
+    ],
+  };
+}
+
 /** Share of sales. Slices carry the id so a click can filter the page. */
 export function shareDonut({ slices, picked, live }) {
   const total = slices.reduce((t, s) => t + s.value, 0) || 1;

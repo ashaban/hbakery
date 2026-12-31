@@ -9,6 +9,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AuditLog: typeof import('./src/components/reports/AuditLog.vue')['default']
+    BelowUsual: typeof import('./src/components/dashboard/BelowUsual.vue')['default']
     Board: typeof import('./src/components/Board.vue')['default']
     BoardArchive: typeof import('./src/components/board/BoardArchive.vue')['default']
     BoardBulkBar: typeof import('./src/components/board/BoardBulkBar.vue')['default']
@@ -74,12 +75,14 @@ declare module 'vue' {
     Purchases: typeof import('./src/components/Purchases.vue')['default']
     QualityAdjustmentReport: typeof import('./src/components/reports/QualityAdjustmentReport.vue')['default']
     RaceBars: typeof import('./src/components/dashboard/RaceBars.vue')['default']
+    RecordsCalendar: typeof import('./src/components/dashboard/RecordsCalendar.vue')['default']
     RecurrencePicker: typeof import('./src/components/board/RecurrencePicker.vue')['default']
     ReportsList: typeof import('./src/components/reports/ReportsList.vue')['default']
     Roles: typeof import('./src/components/settings/Roles.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     Sales: typeof import('./src/components/Sales.vue')['default']
+    SalesForecast: typeof import('./src/components/dashboard/SalesForecast.vue')['default']
     SalesReport: typeof import('./src/components/reports/SalesReport.vue')['default']
     SellingLabour: typeof import('./src/components/reports/SellingLabour.vue')['default']
     Shifts: typeof import('./src/components/Shifts.vue')['default']

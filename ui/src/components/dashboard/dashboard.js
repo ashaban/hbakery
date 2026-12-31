@@ -402,6 +402,32 @@ export function useDashboard(data) {
     };
   });
 
+  /** Good bread sold under its usual price, biggest first, and who sold it. */
+  const belowUsual = computed(() => {
+    const lines = [];
+    const groups = { outlet: new Map(), product: new Map() };
+    const add = (kind, id, lost, qty) => {
+      const g = groups[kind].get(id) || { id, lost: 0, units: 0, lines: 0 };
+      g.lost += lost; g.units += qty; g.lines += 1;
+      groups[kind].set(id, g);
+    };
+    for (const [d, outlet, product, qty, price, usual] of data.value?.below_usual || []) {
+      if (!inRange(d)) continue;
+      const lost = (usual - price) * qty;
+      // As elsewhere, a list ignores its own filter so the others stay visible.
+      if (okProduct(product)) add("outlet", outlet, lost, qty);
+      if (okOutlet(outlet)) add("product", product, lost, qty);
+      if (okProduct(product) && okOutlet(outlet)) {
+        lines.push({ day: data.value.days[d], outlet, product, qty, price, usual, lost });
+      }
+    }
+    return {
+      lines,
+      lost: lines.reduce((t, l) => t + l.lost, 0),
+      groups: { outlet: [...groups.outlet.values()], product: [...groups.product.values()] },
+    };
+  });
+
   const baking = computed(() => {
     const t = { planned: 0, good: 0, damaged: 0, reject: 0 };
     for (const [d, p, planned, good, damaged, reject] of data.value?.production || []) {
@@ -425,6 +451,6 @@ export function useDashboard(data) {
   return {
     picked, inRange, products, outlets, series, totals, before, patchyBefore, unitsSold,
     productRows, outletRows, moneySteps, baking, weekdays, bakedSold, bakeryDays, leaders,
-    runningCosts, costs, productCosts, outletCosts, unitCosts, layerDays, gaps,
+    runningCosts, belowUsual, costs, productCosts, outletCosts, unitCosts, layerDays, gaps,
   };
 }
