@@ -454,11 +454,13 @@ router.get("/:id", async (req, res) => {
       [id]
     );
 
-    // groups
+    // Only the groups in use. Every save retires the old groups and adds new
+    // ones, and the retired ones are kept for the productions that used them.
+    // Sending those too would show, and then save, a copy per past edit.
     const groupsRes = await pool.query(
       `
       SELECT id, name, description, is_mandatory, selection_mode
-      FROM product_item_group WHERE product_id = $1
+      FROM product_item_group WHERE product_id = $1 AND is_active
       ORDER BY id
     `,
       [id]
@@ -472,7 +474,7 @@ router.get("/:id", async (req, res) => {
       FROM product_item_option o
       JOIN item i ON i.id = o.item_id
       LEFT JOIN itemunit u ON u.id = i.unit_id
-      WHERE o.group_id IN (SELECT id FROM product_item_group WHERE product_id = $1)
+      WHERE o.group_id IN (SELECT id FROM product_item_group WHERE product_id = $1 AND is_active)
       ORDER BY o.group_id, o.position
     `,
       [id]
@@ -483,7 +485,7 @@ router.get("/:id", async (req, res) => {
       `
       SELECT c.id, c.group_id, c.combination_mask, c.name, c.is_default, c.notes
       FROM product_item_group_combination c
-      WHERE c.group_id IN (SELECT id FROM product_item_group WHERE product_id = $1)
+      WHERE c.group_id IN (SELECT id FROM product_item_group WHERE product_id = $1 AND is_active)
       ORDER BY c.group_id, c.id
     `,
       [id]
@@ -497,7 +499,7 @@ router.get("/:id", async (req, res) => {
       JOIN product_item_option o ON o.id = q.option_id
       WHERE q.combination_id IN (
         SELECT c.id FROM product_item_group_combination c
-        WHERE c.group_id IN (SELECT id FROM product_item_group WHERE product_id = $1)
+        WHERE c.group_id IN (SELECT id FROM product_item_group WHERE product_id = $1 AND is_active)
       )
       ORDER BY q.combination_id, q.option_id
     `,
